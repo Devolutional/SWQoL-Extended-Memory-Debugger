@@ -1,0 +1,5 @@
+accent 0
+scale 100
+narrow 0
+inspector 1
+rate 15
