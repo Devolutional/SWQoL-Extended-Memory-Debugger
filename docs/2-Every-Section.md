@@ -1,0 +1,311 @@
+# 2. Every section explained
+
+[Back to the overview](../README.md) | Previous: [Getting started](1-Getting-Started.md) | Next: [Changing things](3-Changing-Things.md)
+
+* **[Part A: Memory Live Editor](#part-a-memory-live-editor)**, the window next to the game
+  * [Vehicle](#vehicle): Overview, Blocks, Logic nodes, Microcontrollers, Fluids, Electric, Torque, Block map, Problems
+  * [World](#world): World map, Player, NPCs, Radios, Game data
+  * [Code](#code): Classes, Calls, Memory
+  * [Tools](#tools): Performance, Game overlay, Watch, HTTP
+* **[Part B: in-game overlay](#part-b-in-game-overlay)**, the menu inside the game
+  * [Vehicle editor](#vehicle-editor): Vehicle, Selected part, All parts, Paint, Flight, Radars
+  * [In the world](#in-the-world): Radars and weapons, Draw distance
+  * [Game](#game): Editor options, Loading and maps, Window, Experimental
+  * [Overlay](#overlay): Settings, Problems
+
+---
+
+# Part A: Memory Live Editor
+
+"Can change" needs **Allow editing** ticked on that page. It is off every time you start the program.
+
+## Vehicle
+
+These pages show the vehicle picked at the top of the window.
+
+### Overview
+
+Every vehicle in the world, sorted into groups: yours, other players, NPC, base and map, addons and missions, other.
+
+* Vehicle ID (the same `vehicle_id` addon scripts use), blocks, mass, bodies, wires and microcontrollers
+* Position, speed and rotation of each body
+* What the vehicle is made of, and who is on board
+* Right-click a vehicle for *Mark as mine*, *Show on map*, *Copy ID* and *Show in memory*
+
+### Blocks
+
+A searchable list of every block: name, custom name, engine class, definition, body, position, mass and memory address. *Hide plain blocks* leaves only the working parts. Click a block to open it in the Inspector.
+
+### Logic nodes
+
+Every logic input and output with its live value and what it is wired to. Filter by type, or show only wired or active ones.
+
+* **Can change:** inputs and outputs, live. A set input ignores its wire until you let it go.
+* **State** opens what the block remembers between ticks.
+* Right-click a node to plot it on the **Watch** page.
+
+### Microcontrollers
+
+Every element inside each microcontroller, with settings, inputs and outputs.
+
+* **Lua script**: the loaded script with syntax colors and its length. Copy it or save it as a file.
+* **Can change:** inputs, outputs, each composite channel, properties, constants and internal state. Your saved vehicle is not touched.
+
+### Fluids
+
+Every pipe run with contents, pressure, temperature and flow at each port, plus tanks, custom tanks and rooms. Also lists fluid ports that lead nowhere.
+
+* **Can change:** litres of each fluid and the temperature. Fill or empty with one click.
+
+### Electric
+
+Every circuit with charge, drain, time until empty, its batteries, sources and consumers.
+
+* **Can change:** the charge of one battery or of the whole circuit.
+
+### Torque
+
+Every shaft with RPS and inertia, what drives it, what slows it, and how far each clutch is engaged. Modular engines are listed with the push they give, best push at this RPS, loss, temperature and advice on fuel and air.
+
+* **Can change:** the speed of a shaft or a modular engine.
+
+![Torque page with a modular engine](images/torque-engine.png)
+
+### Block map
+
+The vehicle in **3D** with the game's own block models and paint. Drag to turn, right-drag to move, wheel to zoom, click to select.
+
+* **Cut** looks inside. **Wires** shows the logic wires. Top, side and front view are there too.
+* **Flight** draws the forces on the vehicle: lift and drag on each hull face, wings, rotors, propellers, jets and rockets. It marks the centers of mass, lift and thrust, and tells you if the air holds the nose steady or turns it away. Use it live, or for a speed and angle you set.
+
+![Block map in 3D](images/block-map.png)
+![Block map with Flight on](images/flight.png)
+
+### Problems
+
+Checks the vehicle every 2 seconds for NaN or infinite values, overlapping blocks, wires between mismatched nodes, scripts close to 8192 characters and unconnected inputs.
+
+## World
+
+### World map
+
+The map of the loaded seed with vehicles, players, NPCs, animals, objects, fires, zones, volcanoes, oil, storms and shells in flight with where they will land. It can also show wind, rain, fog or temperature.
+
+* **Layers** switches each kind on and off.
+* Click anything for its data. Right-click for a marker, distances and coordinates.
+
+### Player
+
+You, or another player in your world.
+
+* **Can change:** health, breath, warmth, dryness, radiation, position, what you carry, outfit, money, research points, rights, and every named field of your character
+* *No damage*, *Noclip* and *Endless ammo* switches. They count for everybody.
+
+![Player page](images/player.png)
+
+### NPCs
+
+Every NPC with the vehicle and seat it is in, AI state, target, health, distance to you, and whether it is hostile, able to attack or attacking.
+
+* **Can change:** health (heal, knock out, kill, revive), AI state, target, destination, team, position and items
+* **Behavior** records how long each state lasted and how far away you were when it began.
+
+![NPCs page](images/npc-edit.png)
+
+### Radios
+
+Every active radio, grouped by frequency: transmitting or receiving, signal strength, who hears whom, and the data. Click one for all 32 numbers and 32 on/offs in both directions, and for the reason why another radio does or does not reach it.
+
+* **Can change:** data, frequency, transmit and range.
+* *Save CSV* writes everything to a file.
+
+### Game data
+
+Values of the whole game, in sections on the left:
+
+| Section | What it is |
+|---|---|
+| Clock and load | Ticks per second, time of day, seed, money, how much the physics has to do |
+| Weather | Weather at a place, and setting it |
+| Vehicle physics | Forces and speeds of the selected vehicle |
+| Ballistics | Data of every gun, range tables and a firing calculator. *Copy as Lua* gives you the calculation for a microcontroller |
+| Settings | The game's own settings |
+| Physics constants | Gravity, air and water drag, friction and more. *Reset all* puts them back |
+| Weapons | The values of each ammo type. Counts for every gun until the game is restarted |
+| Game rules | Fixed rules of the game, for looking up |
+| Values in files | Values from the game's data files |
+| Addresses | Memory addresses of the main objects |
+
+* **Can change:** time, weather, settings, physics constants and weapons
+
+## Code
+
+For addon, mod and tool makers.
+
+### Classes
+
+Every class in the game: what it is built on, its fields with offset, type and live value, and its functions with parameters, return type and code. Give functions and fields your own names. *Save as text* writes a class like a C++ struct.
+
+### Calls
+
+Press **Record calls** to see which game functions run on which block, how often, and where they are called from.
+
+### Memory
+
+Raw bytes of any object, with field names and the functions that use each field. Changes light up, and pointers can be followed.
+
+* **Can change:** any value. Double-click to type, right-click for other types and **Hold it**. **Undo** and **Changes** keep track.
+
+![Memory page during a recording](images/memory-calls.png)
+
+## Tools
+
+### Performance
+
+The game's F1 graph, live: what every part of a frame cost, one graph per game thread, ticks per second, processor and memory. *Freeze* holds it to look at a slow frame.
+
+![Performance page](images/performance.png)
+
+### Game overlay
+
+Load the overlay, and change its draw distances and world drawings from this window.
+
+### Watch
+
+Live plots of any node or value. Add them with a right-click on the other pages.
+
+### HTTP
+
+Receives what addons (`server.httpGet`) and microcontrollers (`async.httpGet`) send. It lists requests, plots each parameter and sends back a reply you write. See [HTTP listeners](5-HTTP-Listeners.md).
+
+---
+
+# Part B: in-game overlay
+
+Press `~` in the game. Pages on the left, the chosen page on the right.
+
+![The overlay menu](images/overlay-menu.png)
+
+## Vehicle editor
+
+These pages need a vehicle open at a workbench. **Undo** at the top goes back up to 64 steps for changes made in this menu.
+
+### Vehicle
+
+Parts, voxels, bodies, wires, size, dry and wet mass, and the centers of mass and lift. *Dry* is the blocks alone, *wet* adds the fluids in the tanks.
+
+| Switch | What it draws |
+|---|---|
+| Selection Box | A box around the selected part |
+| Selected Wires | The wires of the selected part, through blocks |
+| All Wires | Every wire of the vehicle |
+| Pivots & Hinges | The area each pivot or hinge swings its sub-body through, with its axis and limits |
+| Numbers on Screen | The numbers of this page in a corner, also while the menu is hidden |
+
+### Selected part
+
+Everything about one block. Select it with **Ctrl + "Camera Set Origin"**, or on the *All parts* page.
+
+* Rename it
+* **Move and rotate**: by blocks, or quarter turns. Wires follow. A blocked move changes nothing.
+* **Properties**: change the saved settings, on this block or on every block of its type. Not limited to the game's slider range.
+* **XML**: the block as the game saves it, to edit as text. With **Live** on, changes go in while you type.
+* **Logic nodes**: where each wire goes
+
+### All parts
+
+A searchable list of every part by name, type or custom name, sorted by name or mass. Click one to select it.
+
+### Paint
+
+The colors in use. Replace one color on the whole vehicle, or color a single part.
+
+### Flight
+
+Dry and wet mass with their centers, and the lift in level flight for a direction, speed and nose angle you set. It tells you how much of the weight the lift carries. Switches: *Center of Mass*, *Center of Lift*.
+
+### Radars
+
+Every radar with width, height, pitch, effective range and sweep.
+
+* **Radar FOV** draws the field of view out to the effective range. *Drawn length* shortens it.
+* **Ocean Line** draws the water surface, so you can compare the radar's pitch with it. It sits where the vehicle floats, or at a height you set.
+
+## In the world
+
+### Radars and weapons
+
+Drawn on spawned vehicles while you play, up to the distance set with *Drawn up to* (100 m to 20 km).
+
+| Switch | What it draws |
+|---|---|
+| Radar FOV | The field of view of every radar, as plain lines |
+| Radar Direction and Sweep | Where each radar points right now, with angle and speed |
+| Radar Targets | Boxes around vehicles a radar should pick up. Green: in the beam now. Yellow: within its sweep |
+| Weapon Trajectories | Where each gun and rocket launcher would hit, for the way it points and its ammo |
+
+Hills and buildings are not checked. On somebody else's server this stays within 100 m.
+
+### Draw distance
+
+Sliders for how far you can see. Nothing changes until you move one, and *Game's own* puts it back.
+
+| Slider | The game's own | Range |
+|---|---|---|
+| View distance | Your View Distance setting, 20 km at most | 1 to 60 km |
+| Vehicle parts | 750 m | 0.1 to 10 km |
+| Trees | 500, 1000 or 1500 m by Tree Quality | 0.1 to 6 km |
+
+More distance costs frame rate.
+
+## Game
+
+The tweaks of swQolSuite. "On" means switched on after the first start.
+
+### Editor options
+
+| Tweak | At first | What it does |
+|---|---|---|
+| Camera speed | | Base speed of the editor camera, and its Shift and Ctrl multipliers |
+| Disable Placement Support Check | On | Place parts such as pipes without support on a side |
+| Disable Merge Check | On | Merge subgrids that don't touch |
+| Show Hidden Components | On | Shows parts the game hides. Reload the save to apply |
+| Unlock Microcontroller Size | Off | Raises the size limits of microcontrollers, up to 64 |
+| Placement Transform Editing | On | A grid of numbers to edit the rotation matrix of the part you are placing |
+| Shift Copies Transform | On | Shift while picking a part with Ctrl+Click also copies its rotation |
+| Component Transform Capture | Off | Edit the rotation of a part that is already placed. Experimental |
+
+### Loading and maps
+
+| Tweak | At first | What it does |
+|---|---|---|
+| Fast Main Menu Fade | On | Shorter fade into the main menu |
+| Skip Loading Finish Animation | On | Skips the progress bar running to 100% |
+| Map Sleep | 0 ms | The wait the game adds to the map screen (the game's own is 10 ms) |
+| Multithreaded Loading | Off | Loads worlds faster, about 40% according to its author. Experimental |
+
+### Window
+
+| Tweak | At first | What it does |
+|---|---|---|
+| Disable Minimize on Lost Focus | On | The fullscreen game stays open when you tab out |
+| Force Borderless Fullscreen | On | Borderless instead of exclusive fullscreen. Toggle fullscreen to apply |
+
+### Experimental
+
+May crash the game. Save first.
+
+| Tweak | At first | What it does |
+|---|---|---|
+| SWRIPE - Illegal Property Editor | Off | Sets properties of a part past the editor's limits. Turn on *Capture Mode* (F3), then select a part |
+| Dev Mode | Off | The developer tools in the main menu. Open a save and quit to the menu to apply |
+
+## Overlay
+
+### Settings
+
+Save or load all settings, go back to the overlay's defaults, or switch every change off with *Back to the unchanged game*. *Unload the overlay* takes it out of the game. It also lists tweaks left off because another mod already changes the same thing.
+
+### Problems
+
+What did not work, and why. Only shown if there is something.
