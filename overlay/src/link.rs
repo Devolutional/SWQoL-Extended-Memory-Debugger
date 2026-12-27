@@ -18,11 +18,11 @@ const SIZE: u32 = 0x4000;
 const MAGIC: u32 = 0x4B4E_4C53;
 const VERSION: u32 = 1;
 /// Raise it with every release, together with `kOverlayBuild` in SWQoL + Memory Live Editor's `src/inject.h`.
-const BUILD: u32 = 21;
+const BUILD: u32 = 22;
 /// The debugger looks for this text in the file, to tell an old DLL before it loads it.
 #[used]
 #[no_mangle]
-pub static SWOVERLAY_BUILD: [u8; 18] = *b"SWOVERLAY_BUILD=21";
+pub static SWOVERLAY_BUILD: [u8; 18] = *b"SWOVERLAY_BUILD=22";
 
 const FRAME: usize = 0x08;
 const ALIVE: usize = 0x0C;
@@ -45,7 +45,7 @@ pub const SAVE: u32 = 1000;
 pub const UNLOAD: u32 = 1001;
 
 /// What the debugger can change: tweak, key in its settings.
-pub const SETTINGS: [(&str, &str); 13] = [
+pub const SETTINGS: [(&str, &str); 23] = [
     ("draw_distance_tweak", "change_view"),
     ("draw_distance_tweak", "view_metres"),
     ("draw_distance_tweak", "change_parts"),
@@ -59,6 +59,16 @@ pub const SETTINGS: [(&str, &str); 13] = [
     ("editor_tools", "trajectories_world"),
     ("editor_tools", "radar_fov"),
     ("editor_tools", "joints"),
+    ("draw_distance_tweak", "change_loaded"),
+    ("draw_distance_tweak", "loaded_metres"),
+    ("editor_tools", "text"),
+    ("editor_tools", "text_radar_world"),
+    ("editor_tools", "text_sweep_world"),
+    ("editor_tools", "text_target_name"),
+    ("editor_tools", "text_target_state"),
+    ("editor_tools", "text_target_data"),
+    ("editor_tools", "text_weapon"),
+    ("editor_tools", "text_impact"),
 ];
 
 static BLOCK: AtomicUsize = AtomicUsize::new(0);

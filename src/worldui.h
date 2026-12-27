@@ -197,7 +197,7 @@ static bool NeedWorld() {
     W.wantWorld = true;
     if (gWorld) return true;
     ImGui::Dummy(ImVec2(0, 12));
-    ImGui::TextColored(cDim, "%s", !S.proc ? S.status.c_str() : W.direct ? "Reading the world..." : "No world is running. Load a save, and the map will show up here.");
+    ImGui::PushTextWrapPos(0); ImGui::TextColored(cDim, "%s", !S.proc ? S.status.c_str() : W.direct ? "Reading the world..." : "No world is running. Load a save, and the map will show up here."); ImGui::PopTextWrapPos();
     return false;
 }
 static void Goto(const WVeh& v) {
@@ -671,7 +671,7 @@ static void TabWorld() {
     ImGui::SameLine(); if (ImGui::Button("Export")) SaveFile(Fmt("world-%u-", w.seed) + Stamp() + ".csv", WorldCsv(w, y)); Tip("Writes every vehicle, player, NPC, object, zone and tile to a CSV file.");
     bool moon = false; if (w.tiles) for (auto& t : *w.tiles) moon |= t.grid == 1;
     if (moon) { ImGui::SameLine(); if (ImGui::Button(M.grid ? "Earth" : "Moon")) M.grid ^= 1; }
-    if (w.joined && (w.hidePlayers || w.hideVehicles)) ImGui::TextColored(cWarn, "You are on somebody else's server. Its map settings hide other %s, so they are not shown here either.", w.hidePlayers && w.hideVehicles ? "players and vehicles" : w.hidePlayers ? "players" : "vehicles");
+    if (w.joined && (w.hidePlayers || w.hideVehicles)) ImGui::TextColored(cWarn, "You are on somebody else's server. Its map hides other %s, so here they show only within 100 m of you.", w.hidePlayers && w.hideVehicles ? "players and vehicles" : w.hidePlayers ? "players" : "vehicles");
     float side = ImGui::GetFontSize() * 20;
     ImGui::BeginChild("wmap", ImVec2(ImGui::GetContentRegionAvail().x - side - ImGui::GetStyle().ItemSpacing.x, 0)); MapView(w, y); ImGui::EndChild();
     ImGui::SameLine();

@@ -69,6 +69,7 @@ public:
         return true;
     }
 
+    int blockAt(V3i p) const { auto f = grid.find(key(p)); return f == grid.end() ? -1 : f->second; }
     void forget() { veh = nullptr; vehAddr = 0; }
 
     // Shows these shapes instead of the cubes, except for the blocks that have none. Call it after update().
@@ -83,7 +84,8 @@ public:
     }
 
     // The block under a point of the picture, -1 if there is none.
-    int pick(const Orbit& cam, float x, float y, float aspect, V3i* at = nullptr) const {
+    // `before`: the free cell the look went through right before it.
+    int pick(const Orbit& cam, float x, float y, float aspect, V3i* at = nullptr, V3i* before = nullptr) const {
         if (empty) return -1;
         // Cells reach half a voxel around their position.
         V3 o = cam.eye() + V3{0.5f, 0.5f, 0.5f}, d = cam.ray(x, y, aspect);
@@ -104,9 +106,12 @@ public:
             delta[i] = fabsf(di) < 1e-9f ? 1e30f : fabsf(1 / di);
             next[i] = fabsf(di) < 1e-9f ? 1e30f : ((di > 0 ? c[i] + 1 - pi : pi - c[i]) * delta[i]);
         }
+        int last[3] = {c[0], c[1], c[2]};
+        { int a = 0; float m = -1e30f; for (int i = 0; i < 3; ++i) { const float di = (&d.x)[i]; if (fabsf(di) < 1e-9f) continue; const float t = ((di > 0 ? (float)(&lo.x)[i] : (float)(&hi.x)[i] + 1) - (&o.x)[i]) / di; if (t > m) { m = t; a = i; } } last[a] -= step[a]; }
         for (;;) {
             auto f = grid.find(key({c[0], c[1], c[2]}));
-            if (f != grid.end()) { if (at) *at = {c[0], c[1], c[2]}; return f->second; }
+            if (f != grid.end()) { if (at) *at = {c[0], c[1], c[2]}; if (before) *before = {last[0], last[1], last[2]}; return f->second; }
+            for (int i = 0; i < 3; ++i) last[i] = c[i];
             int i = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
             c[i] += step[i]; next[i] += delta[i];
             if (c[i] < (&lo.x)[i] || c[i] > (&hi.x)[i]) return -1;

@@ -2,14 +2,81 @@
 
 [Back to the overview](../README.md) | Previous: [Every section explained](2-Every-Section.md) | Next: [How it works and its limits](4-How-It-Works.md)
 
+* [Building in the block map](#building-in-the-block-map)
+* [Component mods](#component-mods)
+* [Changing the running game](#changing-the-running-game)
+
+## Building in the block map
+
+Open a vehicle with **Edit blocks** on the *Block map* page, or from the *Files* page. You work on the vehicle's file. The one in the game stays as it is until you press **Replace in game** or spawn it again.
+
+| Tool | What it does |
+|---|---|
+| Select | Click a block, Ctrl-click for more. The panel on the right has everything about it |
+| Add blocks | Pick a block of the game or of a mod, then click where it goes. Turn and flip it first if you like |
+| Paint | Click blocks to color them |
+
+| Key | |
+|---|---|
+| Arrows, Page Up, Page Down | Move the selected blocks |
+| X, Y, Z | Turn them |
+| Delete | Remove them |
+| Ctrl C, Ctrl V | Copy, also into another vehicle |
+| Ctrl Z, Ctrl Y | Undo, redo |
+
+For each block:
+
+* **Properties**: name, settings, colors, and any other value the block can save
+* **Internal state**: what it starts with when it spawns, such as a battery's charge or a button that is already on
+* **Wires**: its logic nodes and what they are connected to. Connect, disconnect, or jump to the block at the other end
+* **XML**: the block as text. *Use this XML* puts it in
+
+**Check** looks for blocks inside each other, wires that lead nowhere and blocks from mods you don't have.
+
+**Save** keeps the file as it was in a `.bak` next to it, once per start of the program. Everything the editor does not know is left as it is.
+
+**Spawn in game** puts it 12 m next to you, **Replace in game** spawns it in place of the one you opened. Both work in your own world with at least one addon running. A copy called "LiveEditor ..." goes to your saved vehicles for that, because the game can only spawn from there.
+
+## Component mods
+
+Pick a block on the *Component mods* page and change it on the *Settings*, *Model*, *XML*, *Lua script* or *Files* tab.
+
+* **Save as my own mod** is the one to use. It makes a mod in `%APPDATA%\Stormworks\data\mods` with a key of its own, next to the original. Turn it on when you start a world, under Mods.
+* **Save over the original** changes the mod itself and keeps the old file as `.bak`. Good for your own mods. A workshop mod is put back by Steam with its next update, and everybody who plays with you needs the same file. The game's own blocks can only be saved as a mod.
+* A mod is read when the world starts. Load the world again after each change.
+* In multiplayer everybody needs the same mod.
+* Most mods belong to their authors. Ask before you upload a changed one.
+
+## Changing the running game
+
 Tick **Allow editing** first.
 
 * It is off every time the Live Editor starts.
-* It does not work on somebody else's server.
+* On somebody else's server it depends on what you change, see [As a guest](#as-a-guest-on-somebody-elses-server).
 * Values you **hold** or **keep** are let go when you untick it or close the Live Editor.
 * A wrong value can break a vehicle or crash the game. Save first.
 
-## Vehicles, the player and the game
+### As a guest on somebody else's server
+
+**Hosts:** tick **Guests may edit** on the *Player* page. Everybody who joins becomes an admin, and their Live Editor unlocks by itself. Admins can also kick and ban, so use it with people you know. Switching it off takes back the rights it gave. It works in a world you host from the game, and on your dedicated server with the Live Editor on the server's PC.
+
+**Your own server on your own PC:** nothing is locked. **Edit on the server** goes from your game to the server itself, where vehicles, NPCs, money and everything else can be changed for everybody. **Back to the game** returns. It counts as yours if `server64.exe` runs on this PC and has you in its list of players.
+
+**Without either**, as a guest: your PC only has a copy of the world. So a change either goes to the server, or only you see it.
+
+| What | Who can | Where it changes |
+|---|---|---|
+| Vehicles: nodes, microcontrollers, internal state, fluids, electric, torque, radios | Everybody | Only on your PC. The server's next update of a value puts it back, unless you hold it |
+| Time, weather, wind, settings | Admins, and everybody if the server's *settings_menu_lock* is off. This is the game's own rule | On the server, for everybody |
+| Your health, breath, warmth, items and position, health and items of NPCs | Admins | On the server, for everybody |
+| Physics constants, weapons, other values of your character, raw memory | Admins | Only on your PC |
+| NPC AI and targets, money, research points, rights, putting vehicles into the world | Only the host | |
+
+Without the Live Editor, the host makes you an admin by typing `?add_admin` and your number in the chat. The page shows the number. The server itself does not check rights for health, items and positions, so this program does.
+
+To change a vehicle for everybody, edit its file in the block map, save it, and spawn it at a workbench. Or let the host use the Live Editor: in the host's own world everything can be changed.
+
+### Vehicles, the player and the game
 
 * **Block inputs and outputs** (Logic nodes, the Inspector, Radios, and the *Inputs* button on Fluids, Electric and Torque): works like on the Microcontrollers page. An input stays at what you set, no matter what is wired to it. An output passes your value on to everything wired to it. Outputs that nothing reads can't be set.
 * **Internal state**: what a block or microcontroller element remembers from tick to tick. Use the **State** button on Logic nodes, *Internal state* in the Inspector, or the tab of that name on the Microcontrollers page. Names come from the game's save code. *Unnamed* adds the values the game's code uses without a name, and *Changing* shows only those that move, to find out what they do. A value the game works out every tick goes back at once unless you tick **Keep**. Pointers, list sizes and the block's place are left out, because changing them crashes the game.
@@ -19,7 +86,7 @@ Tick **Allow editing** first.
 * **Weapons** counts for every gun in the world, and lasts until the game is restarted.
 * Money and research points are saved with the world too.
 
-## Microcontrollers and NPCs
+### Microcontrollers and NPCs
 
 **Microcontrollers**: click an element. *Inputs and outputs* lists its ports and settings.
 
@@ -37,10 +104,10 @@ Tick **Allow editing** first.
 * **Keep** writes a value over and over, against an addon or the game changing it. If an addon sets it every tick as well, it can flicker between the two.
 * **Undo** and **Changes** work as on the Memory page. A move can't be undone.
 
-## Memory
+### Memory
 
 * Double-click a hex, whole number or decimal value and type a new one. Enter writes it, Escape cancels.
 * Right-click a row for other types (byte, 16 and 64 bit, double, text, a row of bytes) and for **Hold it**, which keeps writing the value. The game sets many values again every tick, so those only stay changed while held.
 * **Undo** puts the last value back, **Changes** lists everything you wrote. Holding stops by itself when the block or vehicle is gone.
-* It does not work on somebody else's server, and never writes to the game's code or constants. (The Weapons page does change its two tables, and only those.)
+* On somebody else's server it needs admin rights there. It never writes to the game's code or constants. (The Weapons page does change its two tables, and only those.)
 * A wrong value, above all a changed pointer (8-byte values under "Points to"), can crash the game. Save first.

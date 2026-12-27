@@ -4,17 +4,25 @@
 
 ## Install
 
-1. Extract the whole folder anywhere, for example to your Downloads folder. Nothing goes into the game's folder.
-2. Start `SWQoL + Memory Live Editor.exe`.
+1. Extract the whole zip anywhere, for example to your Downloads folder.
+2. Start `Install.exe` and click one of the two buttons:
+   * **Install** uses the finished files. It takes a second.
+   * **Build and install** makes both files from the source code on your PC first. The first time takes 5 to 15 minutes and 3 GB, because it downloads the compilers.
 3. Start the game, or leave it running. The bottom left shows a green dot and `stormworks64.exe` when it is connected.
+
+![The installer while it builds](images/installer.png)
+
+The window shows every step. If one fails, it says why, and **Try again** goes on from there. *Show details* has everything the compilers said. Nothing goes into the game's folder and no administrator rights are needed. The program goes to `%LOCALAPPDATA%\Programs`, or to the folder you choose. Windows may warn about an unknown publisher, because the file is not signed.
+
+You can also skip the installer and start `SWQoL + Memory Live Editor.exe` right in the extracted folder. To remove the program, start `Install.exe` again and click *Remove it from this PC*.
 
 The overlay loads by itself: right away if the game is running, otherwise once the game has finished starting. **Overlay running** at the bottom of the sidebar shows that it worked.
 
-## Coming from SWMemDebugger
+## Updating
 
-This is the same program under a new name. To keep your settings, copy these files from the old folder next to the new `.exe`, if you have them: `settings.txt`, `http_listeners.txt`, `function_names.txt`. The overlay's own settings are in the game's folder and carry over by themselves.
+Extract the new zip next to the old folder and start its `Install.exe`. Settings are kept: the ones of an installed version stay, and otherwise they are taken from an older folder next to the new one, also from SWMemDebugger. The compilers of an older folder are used again too.
 
-Close the game before you replace an old `SWOverlay.dll`.
+Restart the game afterwards, so that it loads the new overlay.
 
 ## First steps
 
@@ -25,7 +33,7 @@ Close the game before you replace an old `SWOverlay.dll`.
 
 ## Finding your way
 
-* The sidebar has four groups: **Vehicle**, **World**, **Code** and **Tools**. The Vehicle pages all show the vehicle picked at the top.
+* The sidebar has five groups: **Vehicle**, **World**, **Code**, **Files** and **Tools**. The Vehicle pages all show the vehicle picked at the top.
 * The **Inspector** opens on the right when you select a block.
 * **Export** writes JSON or CSV to an `exports` folder next to the `.exe`.
 * **Settings** (bottom left): color, size of everything, how often values are read, small sidebar.
@@ -48,6 +56,7 @@ Close the game before you replace an old `SWOverlay.dll`.
 | The overlay is an older version | Close the game, then extract all files again |
 | Overlay off | Open **Game overlay** and press **Load now** |
 | swQolSuite is already loaded | Press Eject in its window first. The overlay has all its features, and only one of the two can run |
+| `Install.exe` says a file is missing | Start it from the extracted folder, not from inside the zip |
 | A vehicle is missing | Press F5. Vehicles the game has not loaded, because they are far away, have no blocks to read |
 | A tweak is missing or off | See **Problems** and **Settings** in the overlay menu. Another mod may already change the same thing |
 | Wrong names or values after a game update | The program was made for v1.15.33. The bottom bar shows a warning if the game's layout changed |

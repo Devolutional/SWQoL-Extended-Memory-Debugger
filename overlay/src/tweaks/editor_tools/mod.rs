@@ -62,6 +62,30 @@ static SHOW_WORLD_SHOTS: AtomicBool = AtomicBool::new(false);
 static WORLD_DISTANCE: AtomicU32 = AtomicU32::new(5000);
 static SHOW_JOINTS: AtomicBool = AtomicBool::new(false);
 
+/// Text of the drawings, each kind with its own switch.
+#[derive(Clone, Copy)]
+enum Words {
+    All,
+    Radar,
+    Sweep,
+    TargetName,
+    TargetState,
+    TargetData,
+    WeaponName,
+    Impact,
+    EditorRadar,
+    EditorOcean,
+    EditorJoints,
+    EditorWires,
+    EditorMarks,
+}
+
+static WORDS: [AtomicBool; 13] = [const { AtomicBool::new(false) }; 13];
+
+fn says(words: Words) -> bool {
+    [Words::All, words].iter().all(|&words| WORDS[words as usize].load(Ordering::Relaxed))
+}
+
 /// The flight model is being worked out on its own thread.
 static ANALYSING: AtomicBool = AtomicBool::new(false);
 
@@ -496,12 +520,15 @@ impl Painter<'_> {
         if let Some(at) = self.screen(matrix, at) {
             self.list.add_circle(at, 6., ImColor32::from_rgba(0, 0, 0, 160)).thickness(4.).build();
             self.list.add_circle(at, 6., color).thickness(2.).build();
+            if !says(Words::EditorMarks) {
+                return;
+            }
             self.text([at[0] + 10., at[1] - 7.], color, text);
         }
     }
 
     /// The beam: its four edges and the outline of its end. `length` in metres.
-    fn radar(&self, radar: &Radar, length: f64) {
+    fn radar(&self, radar: &Radar, length: f64, words: Words, note: &str) {
         let matrix = &self.matrix(radar.body);
         let length = length / VOXEL;
         let yaw = radar.beam.yaw;
@@ -513,8 +540,11 @@ impl Painter<'_> {
             self.segment(matrix, corners[i], corners[(i + 1) % 4], color, 1.5);
         }
         // The far end is often out of view, so the text stays close to the radar.
+        if !says(words) {
+            return;
+        }
         if let Some(at) = self.screen(matrix, radar.point(yaw, 0., 0., length.min(LABEL))) {
-            self.label(at, color, &beam_text(&radar.beam));
+            self.label(at, color, &format!("{}{note}", beam_text(&radar.beam)));
         }
     }
 
@@ -603,14 +633,14 @@ impl Painter<'_> {
             let spot = on(view.foot, 0., away / VOXEL);
             let side = [-1., 1.].map(|k| on(spot, 90., k * (away / VOXEL * 0.05).clamp(1., 40.)));
             self.segment(matrix, side[0], side[1], ImColor32::from_rgb(255, 235, 120), 3.);
-            if let Some(at) = self.screen(matrix, spot) {
+            if let Some(at) = self.screen(matrix, spot).filter(|_| says(Words::EditorOcean)) {
                 let text = format!("{name}, {}", distance_text(away));
                 self.text([at[0] + 6., at[1] + 4.], ImColor32::from_rgb(255, 235, 120), &text);
             }
         }
         // Below the beam's own text.
         let label = radar.point(radar.beam.yaw, 0., 0., far.min(LABEL));
-        if let Some(at) = self.screen(&self.matrix(radar.body), label) {
+        if let Some(at) = self.screen(&self.matrix(radar.body), label).filter(|_| says(Words::EditorOcean)) {
             self.text([at[0] + 6., at[1] + 9.], ImColor32::from_rgb(150, 195, 255), &format!("{}\n{}", view.text(), view.water_text()));
         }
     }
@@ -650,6 +680,9 @@ impl Painter<'_> {
                 self.segment(matrix, radar.position, end, ImColor32::from_rgba(120, 255, 140, 120), 1.);
             }
         }
+        if !says(Words::Sweep) {
+            return;
+        }
         if let Some(at) = self.screen(matrix, radar.point(radar.beam.yaw, 0., 0., length.min(LABEL))) {
             self.text([at[0] + 6., at[1] + 7.], green, &sweep_text(&radar.beam));
         }
@@ -686,18 +719,32 @@ impl Painter<'_> {
         let Some(at) = self.spot(middle) else { return };
         // Far away the box is smaller than a pixel.
         self.list.add_rect([at[0] - 7., at[1] - 7.], [at[0] + 7., at[1] + 7.], color).build();
-        let state = match (target.in_beam, target.found) {
-            (_, true) => "found by the last scan",
-            (true, false) => "in the beam",
-            (false, false) => "within the sweep",
-        };
-        let text = format!(
-            "{}, {}\nstrength {:.2}, {state}{radars}",
-            target.name,
-            distance_text(target.distance),
-            target.strength
-        );
-        self.label(at, color, &text);
+        let mut text = Vec::new();
+        if says(Words::TargetName) {
+            text.push(format!("{}, {}", target.name, distance_text(target.distance)));
+        }
+        if says(Words::TargetState) {
+            let state = match (target.in_beam, target.found) {
+                (_, true) => "found by the last scan",
+                (true, false) => "in the beam",
+                (false, false) => "within the sweep",
+            };
+            text.push(format!("strength {:.2}, {state}{radars}", target.strength));
+        }
+        if says(Words::TargetData) {
+            text.extend(target.contacts.iter().map(contact_text));
+        }
+        self.label(at, color, &text.join("\n"));
+    }
+
+    /// Something on a radar's composite that is no vehicle: a person, an object, a missile's part.
+    fn loose(&self, contact: &world::Contact) {
+        let Some(at) = self.spot(contact.at) else { return };
+        let color = ImColor32::from_rgb(110, 255, 110);
+        self.list.add_rect([at[0] - 7., at[1] - 7.], [at[0] + 7., at[1] + 7.], color).build();
+        if says(Words::TargetData) {
+            self.label(at, color, &contact_text(contact));
+        }
     }
 
     /// The way of a shell from the muzzle to the sea, or to where it vanishes.
@@ -718,13 +765,16 @@ impl Painter<'_> {
             }
         }
         let flat = |at: [f64; 3]| (at[0] - weapon.muzzle[0]).hypot(at[2] - weapon.muzzle[2]);
-        if let Some(at) = self.spot(weapon.muzzle) {
+        if let Some(at) = self.spot(weapon.muzzle).filter(|_| says(Words::WeaponName)) {
             self.label(at, color, &weapon.name);
         }
         let Some(&(end, time)) = path.points.last() else { return };
         if let Some(at) = self.spot(end) {
             self.list.add_line([at[0] - 5., at[1] - 5.], [at[0] + 5., at[1] + 5.], color).thickness(2.).build();
             self.list.add_line([at[0] - 5., at[1] + 5.], [at[0] + 5., at[1] - 5.], color).thickness(2.).build();
+            if !says(Words::Impact) {
+                return;
+            }
             let text = format!(
                 "{}: {} at {}\n{time:.1} s, {:.0} m/s, top {:.0} m, spread {}{:.1} m",
                 weapon.name,
@@ -779,7 +829,7 @@ impl Painter<'_> {
         self.segment(matrix, joint.pivot, point(0., radius + 0.5), ImColor32::WHITE, 2.);
         let ends = [-1.5, 1.5].map(|k| std::array::from_fn(|i| joint.pivot[i] + a[i] * k));
         self.segment(matrix, ends[0], ends[1], ImColor32::from_rgb(255, 80, 80), 3.);
-        if let Some(at) = self.screen(matrix, point(0., radius + 0.6)) {
+        if let Some(at) = self.screen(matrix, point(0., radius + 0.6)).filter(|_| says(Words::EditorJoints)) {
             let range = joint.limit.map_or("free".to_owned(), |limit| format!("±{limit:.0}°"));
             let text = format!("{range}, {:.2} m", joint.reach * VOXEL);
             self.text([at[0] + 4., at[1] - 7.], color, &text);
@@ -821,6 +871,9 @@ impl Painter<'_> {
 
     /// Text next to a spot, moved down as far as it takes to stay readable.
     fn label(&self, spot: [f32; 2], color: ImColor32, text: &str) {
+        if text.is_empty() {
+            return;
+        }
         let font = crate::menu::font();
         #[allow(clippy::cast_precision_loss)]
         let size = [
@@ -866,6 +919,23 @@ fn beam_text(beam: &Beam) -> String {
     text.push_str(", ");
     text.push_str(&distance_text(beam.range));
     text
+}
+
+/// One slot of a radar's composite, as logic gets it.
+fn contact_text(contact: &world::Contact) -> String {
+    let [distance, azimuth, elevation, age] = contact.numbers;
+    let on = if contact.radar.is_empty() { String::new() } else { format!(" on {}", contact.radar) };
+    let gone = contact.seen.elapsed().as_secs_f32();
+    let when = if gone > 0.25 { format!("lost {gone:.1} s ago") } else { format!("{age:.0} ticks old") };
+    format!(
+        "ID {}{on} (numbers {}-{}), {when}\n  {:.0} m, azimuth {azimuth:+.4} ({:+.1}°), elevation {elevation:+.4} ({:+.1}°)",
+        contact.slot,
+        contact.slot * 4 - 3,
+        contact.slot * 4,
+        distance,
+        azimuth * 360.,
+        elevation * 360.
+    )
 }
 
 fn distance_text(metres: f64) -> String {
@@ -919,7 +989,7 @@ fn draw_markers(
             for (link, name) in &detail.links {
                 let ends = painter.wire(link, 255, 2.5);
                 let far = usize::from(detail.cells.contains(&link.ends[0].0));
-                if let Some(at) = ends[far] {
+                if let Some(at) = ends[far].filter(|_| says(Words::EditorWires)) {
                     let (_, [r, g, b]) = link_kind(link.kind);
                     painter.text([at[0] + 6., at[1] - 6.], ImColor32::from_rgb(r, g, b), name);
                 }
@@ -941,7 +1011,7 @@ fn draw_markers(
     if SHOW_RADARS.load(Ordering::Relaxed) {
         for radar in frame.radars.iter().take(64) {
             let length = radar.beam.range * f64::from(radar_length) / 100.;
-            painter.radar(radar, length);
+            painter.radar(radar, length, Words::EditorRadar, "");
             painter.coverage(radar, length, ImColor32::from_rgba(90, 225, 255, 110));
         }
         if let Some(water) = water {
@@ -1129,10 +1199,35 @@ impl Tweak for EditorToolsTweak {
                 .disabled_when(move || !available.load(Ordering::Acquire))
                 .build()?;
         }
+        for (name, tooltip, key, defaults, words) in [
+            ("Text on Screen", "All text of the drawings, in the world and in the editor.\nThe lines and boxes stay.", "text", ON, Words::All),
+            ("Radar numbers", "Field of view, pitch and range at each radar beam.", "text_radar_world", ON, Words::Radar),
+            ("Sweep numbers", "Where the radar points, how fast it turns and how often it scans.", "text_sweep_world", ON, Words::Sweep),
+            ("Target name and distance", "At the box of each target.", "text_target_name", ON, Words::TargetName),
+            ("Target strength and state", "How strong the echo is, and whether the last scan found it.", "text_target_state", OFF, Words::TargetState),
+            ("Radar ID and data of the target", "The slot of the radar's composite the target is on, and the numbers in it: distance, azimuth, elevation and age.", "text_target_data", ON, Words::TargetData),
+            ("Weapon names", "At the muzzle.", "text_weapon", ON, Words::WeaponName),
+            ("Impact numbers", "Where the shot lands: distance, flight time, speed, top of the curve, spread.", "text_impact", ON, Words::Impact),
+            ("Text: radar FOV", "Field of view, pitch and range at each beam in the editor.", "text_radar", ON, Words::EditorRadar),
+            ("Text: ocean line", "Height, pitch and where the beam meets the water.", "text_ocean", ON, Words::EditorOcean),
+            ("Text: pivots and hinges", "Limit and reach of each joint.", "text_joints", ON, Words::EditorJoints),
+            ("Text: wires", "Names at the ends of the selected wires.", "text_wires", ON, Words::EditorWires),
+            ("Text: mass and lift", "Names of the marks.", "text_marks", ON, Words::EditorMarks),
+        ] {
+            let available = enabled.clone();
+            let all = matches!(words, Words::All);
+            builder
+                .toggle(name, defaults)
+                .tooltip(tooltip)
+                .config_key(key)
+                .on_value_changed(move |on| WORDS[words as usize].store(on, Ordering::Relaxed))
+                .disabled_when(move || !available.load(Ordering::Acquire) || (!all && !WORDS[0].load(Ordering::Relaxed)))
+                .build()?;
+        }
         let available = enabled.clone();
         builder
             .slider("Drawn up to (m)", Defaults::new(5000, 5000), 100, 20_000)
-            .tooltip("How far away a vehicle may be for its radars to be drawn in the world.\nVehicles the game has not loaded have no radars to draw. On somebody else's server it stays at 100 m.")
+            .tooltip("How far away a vehicle may be for its radars to be drawn in the world.\nVehicles the game has unloaded are drawn as they were. To keep them running far away, see the Draw distance page.\nOn somebody else's server it stays at 100 m for vehicles that are not yours.")
             .config_key("world_overlay_distance")
             .on_value_changed(|metres: u32| WORLD_DISTANCE.store(metres, Ordering::Relaxed))
             .disabled_when(move || !available.load(Ordering::Acquire))
@@ -1173,11 +1268,11 @@ impl Tweak for EditorToolsTweak {
 
     fn layout(&self, page: Page) -> Option<&'static [&'static str]> {
         Some(match page {
-            Page::Vehicle => &["selection_box", "selected_wires", "all_wires", "joints", "stats_on_screen"],
-            Page::Flight => &["mass_centers", "center_of_lift"],
-            Page::Radars => &["radar_fov", "ocean_line"],
+            Page::Vehicle => &["selection_box", "selected_wires", "all_wires", "joints", "stats_on_screen", "# Text", "text", "text_wires", "text_joints"],
+            Page::Flight => &["mass_centers", "center_of_lift", "text_marks"],
+            Page::Radars => &["radar_fov", "ocean_line", "text_radar", "text_ocean"],
             Page::World => {
-                &["world_overlay_distance", "radar_fov_world", "radar_sweep_world", "radar_targets_world", "trajectories_world"]
+                &["world_overlay_distance", "radar_fov_world", "radar_sweep_world", "radar_targets_world", "trajectories_world", "# Text around the vehicles", "text", "text_radar_world", "text_sweep_world", "text_target_name", "text_target_state", "text_target_data", "text_weapon", "text_impact"]
             },
             Page::Settings => &["enabled"],
             _ => &[],
@@ -1198,7 +1293,7 @@ impl Tweak for EditorToolsTweak {
         }
         if page == Page::World {
             ui.dummy([0., scaled(ui, 4.)]);
-            ui.text_wrapped("Hills and buildings in between are not checked. On somebody else's server this stays within 100 m.");
+            ui.text_wrapped("Hills and buildings in between are not checked. On somebody else's server only your own vehicles are drawn further than 100 m.");
             return Ok(true);
         }
         let Some(Active { frame, detail, view, flight }) = active() else {
@@ -1444,7 +1539,8 @@ impl EditorToolsTweak {
             for radar in &near.radars {
                 let length = radar.beam.range * f64::from(self.radar_length) / 100.;
                 if beams {
-                    painter.radar(radar, length);
+                    let note = if near.asleep { "\nvehicle unloaded, drawn as it was" } else { "" };
+                    painter.radar(radar, length, Words::Radar, note);
                 }
                 if sweeps {
                     painter.sweep(radar, length);
@@ -1471,9 +1567,10 @@ impl EditorToolsTweak {
                 Some((known, count)) => {
                     *count += 1;
                     known.found |= target.found;
+                    known.contacts.extend(target.contacts.iter().cloned());
                     if (target.in_beam, target.strength) > (known.in_beam, known.strength) {
-                        let found = known.found;
-                        *known = world::Target { found, ..target.clone() };
+                        let (found, contacts) = (known.found, std::mem::take(&mut known.contacts));
+                        *known = world::Target { found, contacts, ..target.clone() };
                     }
                 },
                 None => best.push((target.clone(), 1)),
@@ -1482,6 +1579,9 @@ impl EditorToolsTweak {
         for (target, count) in &best {
             let radars = if *count > 1 { format!(", {count} radars") } else { String::new() };
             painter.target(target, &radars);
+        }
+        for contact in &self.world.loose {
+            painter.loose(contact);
         }
     }
 

@@ -2,6 +2,8 @@
 #pragma once
 #include "hand.h"
 #include "npc.h"
+#include "post.h"
+#include "rights.h"
 // A number box that only counts once you are done typing: Enter, Tab or clicking elsewhere.
 static bool TypeInt(const char* id, int& v) { static int typed; int x = v; if (ImGui::InputInt(id, &x, 0, 0)) typed = x; if (!ImGui::IsItemDeactivatedAfterEdit()) return false; v = typed; return true; }
 static bool TypeFloat(const char* id, float& v) { static float typed; float x = v; if (ImGui::InputFloat(id, &x, 0, 0, "%.4g")) typed = x; if (!ImGui::IsItemDeactivatedAfterEdit()) return false; v = typed; return true; }
@@ -59,7 +61,17 @@ static std::string MemParse(int t, std::string s, std::vector<u8>& out) {
     return "";
 }
 
-struct MemEdit { u64 addr; std::vector<u8> was, now; int type; std::string what; bool hold = false; u64 owner = 0, vt = 0, veh = 0; u64 idAt = 0; u32 id = 0; };  // idAt: objects without a function table are known by their ID
+// What a page changes, which decides who may change it on somebody else's server.
+//   ED_SHARED: things the game passes on to the server, or that could be. Needs admin rights there.
+//   ED_MENU:   time, weather and settings. Like the game: admins, or everybody if the server leaves its settings menu open.
+//   ED_COPY:   vehicles. The server has the real ones, so this only changes the copy on this PC.
+enum { ED_SHARED, ED_MENU, ED_COPY };
+static int gEdit = ED_SHARED;
+struct EditScope { int was; explicit EditScope(int e) : was(gEdit) { gEdit = e; } ~EditScope() { gEdit = was; } EditScope(const EditScope&) = delete; };
+static Post gPost;         // requests to the server, as a guest
+
+static void MemPost(u64 a, u64 obj);
+struct MemEdit { int scope = gEdit; u64 addr; std::vector<u8> was, now; int type; std::string what; bool hold = false; u64 owner = 0, vt = 0, veh = 0; u64 idAt = 0; u32 id = 0; };  // idAt: objects without a function table are known by their ID
 static struct {
     bool on = false; HANDLE h = nullptr; DWORD pid = 0;
     std::vector<MemEdit> done;       // newest last
@@ -67,7 +79,7 @@ static struct {
     u64 popAddr = 0; int popOff = 0, popType = MT_F32; char popText[512] = ""; bool popHold = false, popOpen = false, popFill = false; std::string popErr;
 } ME;
 
-static void MemClose() { gHand.close(S.proc.get()); if (ME.h) CloseHandle(ME.h); ME.h = nullptr; ME.on = false; W.guard = false; ME.cell = 0; for (auto& e : ME.done) e.hold = false; }
+static void MemClose() { gPost.clear(); gHand.close(S.proc.get()); if (ME.h) CloseHandle(ME.h); ME.h = nullptr; ME.on = false; W.guard = false; ME.cell = 0; for (auto& e : ME.done) e.hold = false; }
 static std::string MemOpen() {
     if (!S.proc) return "The game is not running";
     ME.h = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION, FALSE, S.proc->pid);
@@ -79,7 +91,7 @@ static std::string MemOpen() {
 static std::string MemBlocked() {
     if (!ME.on || !ME.h) return "Editing is off";
     if (W.guest < 0) return "Waiting for a running world";
-    if (W.guest) return "You are on somebody else's server, so editing is off";
+    if (W.guest == 1 && gEdit != ED_COPY && !(gEdit == ED_MENU && W.menuOpen)) return "The host has to tick \"Guests may edit\" on the Player page, or type ?add_admin " + (W.myPeer >= 0 ? std::to_string(W.myPeer) : "and your number");
     return "";
 }
 // The game's own tables of guns and shells are in read-only memory. Pages that edit them name the range here.
@@ -117,7 +129,7 @@ static bool MemWrite(u64 a, int type, const std::string& text, bool hold, std::s
     std::string o = Describe(base); if (auto* c = S.proc->classOf(S.proc->ptr(base))) o = c->cls;
     e.what = a >= base && a < base + S.memSize ? Fmt("+%llX", (unsigned long long)(a - base)) + (e.owner ? " " + o : "") : "";
     for (auto& k : ME.done) if (k.hold && k.addr < a + b.size() && a < k.addr + k.now.size()) k.hold = false;
-    ME.done.push_back(e);
+    ME.done.push_back(e); MemPost(a, 0);
     if (ME.done.size() > 200) ME.done.erase(ME.done.begin());
     return true;
 }
@@ -128,6 +140,7 @@ static bool MemSet(u64 a, int type, const void* v, size_t n, const std::string& 
     if (owner) e.vt = S.proc->ptr(owner);
     if (idAt) e.id = S.proc->rd<u32>(idAt);
     std::string err = MemPut(a, e.now); if (!err.empty()) { Toast(err); return false; }
+    MemPost(a, idAt ? idAt - WL::O_ID : 0);
     for (auto& k : ME.done) if (k.addr < a + n && a < k.addr + k.now.size()) {
         if (&k == &ME.done.back() && k.addr == a && k.now.size() == n && k.what == what) { k.now = e.now; k.hold = hold; return true; }  // still the same change, such as a dragged number
         k.hold = false;
@@ -159,32 +172,37 @@ static bool MemStillThere(const MemEdit& e) {
     if (S.snap) for (auto& v : S.snap->vehicles) if (v->bodies[0].addr == e.veh) return true;
     return false;
 }
+static std::string SpawnTick(); static std::string PostTick(); static std::string OpenTick();
 // Once per frame, on every tab.
 static void MemHold() {
     if (!ME.on) return;
     if (!S.proc || S.proc->pid != ME.pid) { MemClose(); ME.done.clear(); return; }
-    if (!MemBlocked().empty()) return;
+    { EditScope copy(ED_COPY); if (!MemBlocked().empty()) return; }
     { static double at = 0; if (ImGui::GetTime() - at > 0.5) { at = ImGui::GetTime(); if (int n = gHand.tidy(*S.proc)) Toast(Fmt("Let go of %d input%s: the vehicle is gone", n, n == 1 ? "" : "s")); } }
     { std::string r = gHand.poll(*S.proc); if (!r.empty()) Toast(r); }
-    for (auto& e : ME.done) if (e.hold && (!MemStillThere(e) || !MemPut(e.addr, e.now).empty())) { e.hold = false; Toast("Stopped holding " + e.what + ": the object is gone"); }
+    { std::string r = SpawnTick(); if (r.empty()) r = PostTick(); if (r.empty()) r = OpenTick(); if (!r.empty()) Toast(r); }
+    for (auto& e : ME.done) if (e.hold) { EditScope s(e.scope); if (MemStillThere(e) && MemPut(e.addr, e.now).empty()) continue; e.hold = false; Toast("Stopped holding " + e.what + ": the object is gone"); }
 }
 static void MemUndo(size_t i) {
     auto e = ME.done[i];
     if (!MemStillThere(e)) { Toast("Not undone: the object is gone"); ME.done.erase(ME.done.begin() + i); return; }
-    ME.done[i].hold = false;
+    ME.done[i].hold = false; EditScope s(e.scope);
     std::string err = MemPut(e.addr, e.was);
     if (!err.empty()) { Toast(err); return; }
+    MemPost(e.addr, e.idAt ? e.idAt - WL::O_ID : 0);
     ME.done.erase(ME.done.begin() + i);
 }
 
+static void ServerButton();
 static void MemBar(bool table) {
     bool on = ME.on;
     if (ImGui::Checkbox("Allow editing", &on)) { if (on) { std::string e = MemOpen(); if (!e.empty()) Toast(e); } else MemClose(); }
-    Tip(table ? "Writes to the running game. Double-click a value to change it, or right-click a row for other types. A wrong value can crash the game or break the vehicle, so save first. Doesn't work on somebody else's server." : "Changes the running game. Unticking it lets go of everything that is held. Save first. Doesn't work on somebody else's server.");
+    Tip(table ? "Writes to the running game. Double-click a value to change it, or right-click a row for other types. A wrong value can crash the game or break the vehicle, so save first. On somebody else's server: vehicles change only on your PC, everything else needs admin rights there." : "Changes the running game. Unticking it lets go of everything that is held. Save first. On somebody else's server: vehicles change only on your PC, everything else needs admin rights there.");
     if (!ME.on) return;
     ImGui::SameLine();
     std::string why = MemBlocked();
-    if (!why.empty()) { ImGui::TextColored(W.guest > 0 ? cBad : cWarn, "%s", why.c_str()); return; }
+    if (!why.empty()) { ImGui::TextColored(W.guest == 1 ? cBad : cWarn, "%s", why.c_str()); return; }
+    if (W.guest > 0) { ImGui::TextColored(cWarn, "%s", gEdit == ED_COPY ? "Only on your PC" : W.own.pid ? "Your server" : "Guest"); Tip(gEdit == ED_COPY ? "The server has the real vehicles. What you change here changes the copy on this PC: what you see and hear, and what your screens and microcontrollers show. The server's next update of a value puts it back." : "What the game can pass on goes to the server: time, weather, settings, health, items and your position. The rest changes on your PC only."); if (W.own.pid) ServerButton(); ImGui::SameLine(); }
     int held = 0; for (auto& e : ME.done) held += e.hold;
     ImGui::BeginDisabled(ME.done.empty());
     if (ImGui::Button("Undo")) MemUndo(ME.done.size() - 1);

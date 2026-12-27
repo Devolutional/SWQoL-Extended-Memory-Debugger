@@ -49,12 +49,13 @@ static void Restyle() { const float k = gDpi * PF.scale / 100; ImGui_ImplDX11_In
 // ---- pages
 struct Page { int id; const char* name; const char* find; int icon; bool vehicle, inspector; };  // vehicle: shows the one chosen in the header
 struct PageGroup { const char* name; std::vector<Page> pages; };
-enum { IC_HOME, IC_BLOCK, IC_NODES, IC_CHIP, IC_DROP, IC_BOLT, IC_GEAR, IC_MAP, IC_WARN, IC_GLOBE, IC_PERSON, IC_RADIO, IC_TABLE, IC_CLASS, IC_CALL, IC_HEX, IC_PLOT, IC_WEB, IC_YOU, IC_METER, IC_LAYERS };
+enum { IC_HOME, IC_BLOCK, IC_NODES, IC_CHIP, IC_DROP, IC_BOLT, IC_GEAR, IC_MAP, IC_WARN, IC_GLOBE, IC_PERSON, IC_RADIO, IC_TABLE, IC_CLASS, IC_CALL, IC_HEX, IC_PLOT, IC_WEB, IC_YOU, IC_METER, IC_LAYERS, IC_FOLDER, IC_PUZZLE };
 static const std::vector<PageGroup>& Pages() {
     static const std::vector<PageGroup> g = {
         {"Vehicle", {{TAB_OVERVIEW, "Overview", "bodies mass", IC_HOME, true, true}, {TAB_COMPS, "Blocks", "components parts", IC_BLOCK, true, true}, {TAB_NODES, "Logic nodes", "wires signals", IC_NODES, true, true}, {TAB_MC, "Microcontrollers", "lua script", IC_CHIP, true, true}, {TAB_FLUIDS, "Fluids", "pipes tanks rooms", IC_DROP, true, true}, {TAB_ELECTRIC, "Electric", "battery power circuit", IC_BOLT, true, true}, {TAB_TORQUE, "Torque", "rps shaft engine clutch", IC_GEAR, true, true}, {TAB_MAP, "Block map", "3d view", IC_MAP, true, true}, {TAB_PROBLEMS, "Problems", "errors nan", IC_WARN, true, true}}},
-        {"World", {{TAB_WORLD, "World map", "tiles seed players", IC_GLOBE, false, false}, {TAB_PLAYER, "Player", "me health oxygen money inventory teleport", IC_YOU, false, false}, {TAB_NPCS, "NPCs", "ai characters", IC_PERSON, false, false}, {TAB_RADIOS, "Radios", "frequency signal", IC_RADIO, false, false}, {TAB_DATA, "Game data", "physics ballistics constants settings", IC_TABLE, true, false}}},
+        {"World", {{TAB_WORLD, "World map", "tiles seed players", IC_GLOBE, false, false}, {TAB_PLAYER, "Player", "me health oxygen money inventory teleport", IC_YOU, false, false}, {TAB_NPCS, "NPCs", "ai characters", IC_PERSON, false, false}, {TAB_RADIOS, "Radios", "frequency signal", IC_RADIO, false, false}, {TAB_DATA, "Game data", "physics ballistics constants settings formulas calculator electric use consumption battery rules weather", IC_TABLE, true, false}}},
         {"Code", {{TAB_CLASSES, "Classes", "functions structure offsets types", IC_CLASS, true, false}, {TAB_CALLS, "Calls", "record trace functions", IC_CALL, true, false}, {TAB_MEMORY, "Memory", "hex edit bytes", IC_HEX, true, true}}},
+        {"Files", {{TAB_FILES, "Files", "open vehicle microcontroller addon mission script workshop disk load save", IC_FOLDER, false, false}, {TAB_MODS, "Component mods", "workshop mod blocks definition edit lua mesh sama turbo thales jakeisloud", IC_PUZZLE, false, false}}},
         {"Tools", {{TAB_PERF, "Performance", "fps frame time graph f1 debug profiler cpu memory threads", IC_METER, false, false}, {TAB_OVERLAY, "Game overlay", "draw distance sliders radar fov trajectories view trees dll", IC_LAYERS, false, false}, {TAB_WATCH, "Watch", "plot graph", IC_PLOT, true, true}, {TAB_HTTP, "HTTP", "listener requests", IC_WEB, false, false}}}};
     return g;
 }
@@ -78,6 +79,8 @@ static void Icon(ImDrawList* d, int ic, ImVec2 p, float s, ImU32 c) {  // p: top
         case IC_GLOBE: O(8, 8, 6.3f); d->AddEllipse(P(8, 8), ImVec2(2.8f * k, 6.3f * k), c, 0, 0, t); L(1.7f, 8, 14.3f, 8); break;
         case IC_PERSON: O(8, 5, 2.8f); d->PathArcTo(P(8, 14.5f), 5.2f * k, 3.1416f, 6.2832f); d->PathStroke(c, 0, t); break;
         case IC_METER: L(2, 14, 14, 14); for (int i = 0; i < 4; ++i) { static const float h[] = {6, 10, 4, 8}; L(3.4f + i * 3.1f, 14, 3.4f + i * 3.1f, 14 - h[i]); } break;
+        case IC_FOLDER: poly({{1.5f, 13}, {1.5f, 3}, {6, 3}, {7.5f, 5}, {14.5f, 5}, {14.5f, 13}}, true); L(1.5f, 7, 14.5f, 7); break;
+        case IC_PUZZLE: poly({{2, 5}, {6, 5}, {6, 2.5f}, {9, 2.5f}, {9, 5}, {13, 5}, {13, 8}, {15, 8}, {15, 11}, {13, 11}, {13, 14}, {2, 14}}, true); break;
         case IC_LAYERS: poly({{8, 2}, {14.5f, 5.5f}, {8, 9}, {1.5f, 5.5f}}, true); poly({{1.5f, 8.5f}, {8, 12}, {14.5f, 8.5f}}); poly({{1.5f, 11}, {8, 14.5f}, {14.5f, 11}}); break;
         case IC_YOU: O(8, 8, 6.4f); D(8, 6.2f, 2.1f); d->PathArcTo(P(8, 13.2f), 3.9f * k, 3.5f, 5.93f); d->PathStroke(c, 0, t); break;
         case IC_RADIO: D(8, 9, 1.4f); L(8, 9, 8, 15); for (float r : {3.6f, 6.4f}) for (float a : {-0.75f, 2.39f}) { d->PathArcTo(P(8, 9), r * k, a, a + 1.5f); d->PathStroke(c, 0, t); } break;
@@ -188,8 +191,8 @@ static void Header(const Page& pg) {
     const float fs = ImGui::GetFontSize(); const float x0 = ImGui::GetCursorPosX(), y0 = ImGui::GetCursorPosY();
     if (gHead) ImGui::PushFont(gHead); const float hh = ImGui::GetFontSize(); ImGui::SetCursorPosY(y0 + (ImGui::GetFrameHeight() + 4 - hh) / 2); ImGui::TextUnformatted(pg.name); if (gHead) ImGui::PopFont();
     const float after = ImGui::GetItemRectSize().x + x0 + fs * 1.4f;
-    if (pg.vehicle) { ImGui::SetCursorPos(ImVec2(after, y0)); VehiclePicker(std::clamp(ImGui::GetWindowWidth() * 0.3f, fs * 15, fs * 28)); }
-    const bool insp = pg.inspector, exp = pg.vehicle; float right = (exp ? fs * 4.6f : 0) + (insp ? fs * 5.8f : 0);
+    if (pg.vehicle && !(pg.id == TAB_MAP && BU.show && BU.open)) { ImGui::SetCursorPos(ImVec2(after, y0)); VehiclePicker(std::clamp(ImGui::GetWindowWidth() * 0.3f, fs * 15, fs * 28)); }
+    const bool file = pg.id == TAB_MAP && BU.show && BU.open, insp = pg.inspector && !file, exp = pg.vehicle && !file; float right = (exp ? fs * 4.6f : 0) + (insp ? fs * 5.8f : 0);
     if (!exp) { ImGui::SetCursorPos(ImVec2(x0, y0 + ImGui::GetFrameHeight() + 4 + fs * 0.6f)); return; }
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - right - ImGui::GetStyle().WindowPadding.x, y0 + 2));
     if (ImGui::Button("Export", ImVec2(fs * 4.6f, 0))) ImGui::OpenPopup("exp");
@@ -215,7 +218,7 @@ static void StatusBar(float h) {
     const bool att = W.attached; const ImVec4 c = S.error ? cBad : W.paused ? cWarn : att ? cGood : cWarn;
     dl->AddCircleFilled(ImVec2(o.x + fs * 0.9f, o.y + h / 2), fs * 0.26f, ImGui::GetColorU32(c));
     const float ty = (h - fs) / 2; ImGui::SetCursorPos(ImVec2(fs * 1.6f, ty));
-    if (att && S.proc) { ImGui::Text("%s", S.proc->exe.c_str()); ImGui::SameLine(); ImGui::TextColored(cDim, "PID %lu", S.proc->pid); ImGui::SameLine(0, fs); ImGui::TextColored(W.paused ? cWarn : cDim, "%s", W.paused ? "Paused" : S.snap && S.snap->vehicles.empty() ? "No active vehicles" : S.status.c_str()); }
+    if (att && S.proc) { ImGui::Text("%s", S.proc->exe.c_str()); ImGui::SameLine(); ImGui::TextColored(cDim, "PID %lu", S.proc->pid); ImGui::SameLine(0, fs); ImGui::TextColored(W.paused ? cWarn : cDim, "%s", W.paused ? "Paused" : S.snap && S.snap->vehicles.empty() ? "No active vehicles" : S.status.c_str()); ServerButton(); }
     else ImGui::TextColored(S.error ? cBad : cDim, "%s", S.status.c_str());
     if (S.proc) {
         bool known = false; for (u32 k : kKnownStamps) known |= k == S.proc->stamp;

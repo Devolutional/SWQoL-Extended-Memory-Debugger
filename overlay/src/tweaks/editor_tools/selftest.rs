@@ -421,7 +421,31 @@ unsafe fn world_tests(
     }
     for target in world.targets(&found) {
         let _ = writeln!(out, "     target {} {:.1} m, strength {:.3}, beam {}, found {}, box {:?}", target.name, target.distance, target.strength, target.in_beam, target.found, super::world::World::bounds(target.vehicle).map(|(_, a, b)| (a, b)));
+        for contact in &target.contacts {
+            let _ = writeln!(out, "        {}", super::contact_text(contact));
+        }
     }
+    for contact in &world.loose {
+        let _ = writeln!(out, "     no vehicle: {} at {:.1?}", super::contact_text(contact), contact.at);
+    }
+    // As if the game had unloaded them: every vehicle but the first of the list is marked as gone for one look.
+    let before: Vec<_> = found.iter().map(|near| (near.vehicle, near.radars.len())).collect();
+    let ring = read::<super::transform_capture::Ring>(list, 0);
+    let entries: Vec<usize> = ring.entries(8).map(|at| read::<usize>(at, 0)).filter(|&entry| read::<u8>(entry, 0) == 0).collect();
+    for &entry in &entries {
+        (entry as *mut u8).write_volatile(1);
+    }
+    let asleep = world.around(list, eye, 1., 100., true).unwrap_or_default();
+    for &entry in &entries {
+        (entry as *mut u8).write_volatile(0);
+    }
+    let kept = asleep.iter().filter(|near| near.asleep).count();
+    let expected = before.iter().filter(|(_, radars)| *radars > 0).count();
+    let moved = asleep.iter().any(|near| {
+        found.iter().find(|old| old.vehicle == near.vehicle).is_some_and(|old| (0..16).any(|i| (old.view.vehicle[i] - near.view.vehicle[i]).abs() > 0.05))
+    });
+    check(out, "unloaded vehicles stay drawn", kept >= expected && !moved, format!("{kept} drawn, {} before, {expected} with radars", before.len()));
+
     let matrix = read::<Mat4>(vehicle, 0x190);
     eye[12] = matrix[12] + 150.;
     let far = world.around(list, eye, 1., 100., false).unwrap_or_default();

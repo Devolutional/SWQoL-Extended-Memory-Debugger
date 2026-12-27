@@ -33,8 +33,8 @@ static const ImU32 kLift = IM_COL32(80, 205, 130, 255), kDown = IM_COL32(235, 85
 static Flight::Air MapAir() { const Flight& f = MU.fl; if (MU.set) return f.flying(MU.speed, MU.nose, MU.slip); Flight::Air a; a.v = f.velocity; a.up = f.up; return a; }
 
 // Builds the shapes in the background and hands them to the 3D view.
-static void MapShapes(const Vehicle& v, bool cutNow) {
-    if (MU.proc != S.proc) { MapStop(); MU.busy = MU.done = false; MU.art.clear(); MU.proc = S.proc; MU.art.rom = GameFolder(S.proc); MU.shown.clear(); }
+static void MapShapes(const Vehicle& v, bool cutNow, std::shared_ptr<const Vehicle> file = nullptr) {
+    if (MU.proc != S.proc && !file) { MapStop(); MU.busy = MU.done = false; MU.art.clear(); MU.proc = S.proc; MU.art.rom = GameFolder(S.proc); MU.shown.clear(); }
     if (cutNow) MU.shown.clear();
     const bool tint = S.mapFlight && MU.tint;
     const Flight::Air a = MapAir(); const float speed = Flight::len(a.v);
@@ -49,9 +49,9 @@ static void MapShapes(const Vehicle& v, bool cutNow) {
         MU.built = {}; MU.jobOf.reset();
     }
     if (MU.shown == key || MU.busy) return;
-    std::shared_ptr<const Vehicle> own;
-    if (S.snap) for (auto& q : S.snap->vehicles) if (q.get() == &v) own = q;
-    if (!own || !S.proc) return;
+    std::shared_ptr<const Vehicle> own = file; static auto none = std::make_shared<Proc>();
+    if (!file && S.snap) for (auto& q : S.snap->vehicles) if (q.get() == &v) own = q;
+    if (!own || (!S.proc && !file)) return;
     BlockArt::Shade shade;
     if (tint) {
         const V3 way = speed > 0 ? a.v * (1 / speed) : V3{}, up = a.up; const float fast = std::max(0.f, speed - 15), top = std::max(1.f, std::max(0.1f * fast * fast + 0.05f * fast, 0.25f * std::min(fast * fast, 2500.f)));
@@ -67,7 +67,7 @@ static void MapShapes(const Vehicle& v, bool cutNow) {
         };
     }
     MU.jobKey = key; MU.jobOf = own; MU.busy = true;
-    MU.job = std::thread([proc = S.proc, own, shade, body = S.map3Body, axis = S.map3Cut - 1, cut = S.map3Layer, paint = S.map3Paint] {
+    MU.job = std::thread([proc = file ? none : S.proc, own, shade, body = S.map3Body, axis = S.map3Cut - 1, cut = S.map3Layer, paint = S.map3Paint] {
         MU.built = MU.art.build(*proc, *own, body, axis, cut, paint, [](const Comp& c) { return (u32)ClassColor(c); }, shade, &MU.stop);
         MU.done = true;
     });
@@ -231,7 +231,9 @@ static void TabMap3D(const Vehicle& v) {
     if (ImGui::Button("Focus")) { auto& c = v.comps[sel]; S.cam.target = {(float)c.pos.x, (float)c.pos.y, (float)c.pos.z}; S.cam.dist = std::min(S.cam.dist, 15.f); }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    fit |= ImGui::Button("Fit");
+    fit |= ImGui::Button("Fit"); ImGui::SameLine();
+    if (ImGui::Button("Edit blocks")) { if (BuildOpen()) BuildShow(); else BuildFrom(v); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(BuildOpen() ? "Goes to the vehicle file that is open." : "Opens the saved file of this vehicle, to add, remove, move and change blocks.");
     if (fit && gMap3.lo.x <= gMap3.hi.x) FitCam(gMap3.lo, gMap3.hi);
     if (S.mapMeshes) MapShapes(v, changed);
 

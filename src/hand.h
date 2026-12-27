@@ -205,6 +205,8 @@ public:
         ask = {n, character, table, tick(), what};
         return "";
     }
+    u64 result = 0; bool worked = false;   // of the last call
+    bool write(u64 a, const void* v, size_t n) const { return put(a, v, n); }
     bool busy() const { return ask.rec >= 0; }
     // Once per frame. Says what became of the last call, or nothing.
     std::string poll(const Proc& P) {
@@ -213,6 +215,7 @@ public:
         bool gone = P.ptr(ask.object) != slotsOf(ask.rec);
         if (st != 3 && !gone && tick() - ask.at < 3) return "";
         if (!gone) put(ask.object, &ask.table, 8);
+        worked = st == 3; result = worked ? P.ptr(rec(ask.rec) + offsetof(HandRec, call.result)) : 0;
         std::string r = st == 3 ? ask.what : gone ? "Not done: the NPC is gone" : "Not done: the game is paused, or this NPC is not being updated";
         VtAlias::remove(slotsOf(ask.rec)); give(ask.rec); ask.rec = -1;
         return r;

@@ -33,6 +33,7 @@ static void TabOverlay() {
     };
     typedef OverlayLink O;
     slide("Your view", O::VIEW_ON, O::VIEW_M, 1000, 60000, "How far the camera draws terrain, sea and vehicles.");
+    slide("Vehicles stay loaded", O::LOADED_ON, O::LOADED_M, 1900, 20000, "How far from a player vehicles, people and objects keep existing and running.\nThe game's own: loaded within 1900 m, unloaded beyond 2100 m. Radars, lines and logic of your vehicle stop there.\nWorks where the world is yours: single player, or hosting. Everything within the distance costs processor time.");
     slide("Small parts of vehicles", O::PARTS_ON, O::PARTS_M, 100, 10000, "Up to where vehicles are drawn with all their blocks and not simplified.");
     slide("Trees and plants", O::TREES_ON, O::TREES_M, 100, 6000, "How far away trees and plants are drawn.");
     slide("Radars, targets, trajectories", -1, O::WORLD_M, 100, 20000, "Up to which distance from the camera the overlay draws in the world.");
@@ -42,6 +43,13 @@ static void TabOverlay() {
     box("Where the radar looks right now", O::RADAR_SWEEP, "One line in the current direction, and the limits of the sweep.");
     box("Boxes around targets the radars should spot", O::RADAR_TARGETS, "Green: in the beam. Yellow: within the sweep, the beam gets there.");
     box("Weapon trajectories", O::TRAJECTORIES, "Path of every weapon for its direction, ammo and speed.");
+    ImGui::Dummy(ImVec2(0, fs * .4f)); ImGui::PushFont(gHead); ImGui::TextUnformatted("Text around the vehicles"); ImGui::PopFont();
+    box("Any text", O::TEXT, "Off: only lines and boxes, in the world and in the editor.");
+    ImGui::BeginDisabled(OL.value(O::TEXT) < .5f); ImGui::Indent(fs);
+    box("Radar numbers", O::TEXT_RADAR, "Field of view, pitch and range."); box("Sweep numbers", O::TEXT_SWEEP, "Direction, turning speed, scan interval."); box("Target name and distance", O::TEXT_NAME, "At each box.");
+    box("Target strength and state", O::TEXT_STATE, "How strong the echo is, and whether the last scan found it."); box("Radar ID and data of the target", O::TEXT_DATA, "The slot of the radar's composite the target is on, with distance, azimuth, elevation and age.");
+    box("Weapon names", O::TEXT_WEAPON, "At the muzzle."); box("Impact numbers", O::TEXT_IMPACT, "Distance, flight time, speed, spread.");
+    ImGui::Unindent(fs); ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0, fs * .4f)); ImGui::PushFont(gHead); ImGui::TextUnformatted("Drawn in the vehicle editor"); ImGui::PopFont();
     box("Radar field of view##e", O::EDITOR_FOV, "With the ocean line for reference."); box("Turning planes of pivots and hinges", O::JOINTS, "As long as the part they turn.");
     ImGui::Dummy(ImVec2(0, fs * .4f));

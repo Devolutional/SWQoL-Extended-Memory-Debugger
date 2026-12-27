@@ -2,12 +2,14 @@
 
 [Back to the overview](../README.md) | Previous: [HTTP listeners](5-HTTP-Listeners.md)
 
-**Windows 10 or 11 (64-bit):** double-click `build.bat`. The first run downloads the compilers (about 300 MB) into a `tools` folder next to it and builds `SWQoL + Memory Live Editor.exe` and `SWOverlay.dll`. Later runs only build. Visual Studio is not needed and nothing is installed in Windows. `build.bat app` or `build.bat overlay` builds just one of the two. Close the Live Editor and eject the overlay first, or Windows will not let the files be replaced.
+**Windows 10 or 11 (64-bit):** start `Install.exe` and click **Build and install**. The first run downloads the compilers (about 300 MB) into a `tools` folder next to it, builds `SWOverlay.dll` and `SWQoL + Memory Live Editor.exe`, and installs them. Later runs only build. Visual Studio is not needed and nothing is installed in Windows.
+
+`Install.exe` runs `build.bat`. That file also works by itself, without the window: double-click it, or use `build.bat app` or `build.bat overlay` to build just one of the two.
 
 * Compilers: w64devkit 1.23.0 (GCC 14) and Rust nightly-2024-12-03. The versions are fixed and the downloads are checked against known hashes.
 * Delete `tools` and `overlay\target` to get the disk space back (about 2.5 GB).
 
-**Linux:** `build.sh` for the Live Editor, `overlay/build-mingw.sh` for the overlay (rename `swqols.dll` to `SWOverlay.dll`). Both need mingw-w64, the overlay also rustup.
+**Linux:** `build.sh` for the Live Editor and `Install.exe`, `overlay/build-mingw.sh` for the overlay (rename `swqols.dll` to `SWOverlay.dll`). Both need mingw-w64, the overlay also rustup.
 
 ## Credits and licenses
 

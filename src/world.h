@@ -21,6 +21,8 @@ enum : u32 {
 // an active character: what a hand weapon is pointed at, and the seat it uses
 enum : u32 { A_AIMCHAR = 0x804, A_AIMVEH = 0x808, A_SEAT = 0x2100, SEAT_TYPE = 0x161C };
 // c_application_data and a player in it
+// On somebody else's server the game only fills the lists of the client: its own list of players, the vehicles near you and the marks on the map.
+enum : u32 { D_PLAYERS_CLIENT = 0x458, D_PEER = 0x5B8, O_PEER = 0x42C, S_MARKS = 0x6030, M_LOADED = 0, M_POS = 8, M_ID = 0x5C, M_AUTHOR = 0xE0, M_NAME = 0xF0, M_ORIGIN = 0x100, M_EDITABLE = 0x101, LE_GROUP = 0x40, LE_NAME = 0x68 };
 enum : u32 { D_PLAYERS = 0x410, D_ME = 0x470, P_PEER = 0x178, P_LINK = 0x218, P_NAME = 0x180, P_OBJECT = 0x190, P_ADMIN = 0x19A, P_AUTH = 0x19B, P_STEAM = 0x250 };
 // Every radio in the world has a small record: it sits inside the radio block, or inside the character for a handheld radio.
 enum : u32 {
@@ -219,7 +221,7 @@ struct World {
         auto* o = p.objId ? obj(p.objId) : nullptr;
         if (o && o->seatVehId == v.id && v.id >= 0) return true;
         if (!v.bench) return false;
-        for (auto& a : v.authors) if (p.steam && a.first == p.steam) return true;
+        for (auto& a : v.authors) if ((p.steam && a.first == p.steam) || (!a.first && !p.name.empty() && a.second == p.name)) return true;   // a server only sends the name
         return !v.crewAi && alone();
     }
 };
@@ -311,13 +313,29 @@ public:
     GameTables tables;
     std::string exe;  // folder the game runs from: tile shapes and constants are in rom\data next to it
 
-    // 1 when playing on somebody else's server, 0 when not, -1 when that can't be told yet.
+    // 0 your own world, 1 a guest on somebody else's server, 2 a guest the server made admin, -1 when that can't be told yet.
+    std::atomic<bool> menuOpen{false};   // the server lets everybody use the settings menu
+    std::atomic<int> myPeer{-1};
     int guest(u64 scene) {
         if (scene != lastScene) { lastScene = scene; tiles.reset(); props.reset(); sky.reset(); data = 0; propAt = tileAt = skyAt = 0; still.clear(); }
         if (!data) findData(scene - L::STATE_SCENE);
-        World w; players(w);
-        return data ? w.joined : -1;
+        World w; w.settings = tables.settings; players(w); meSteam = 0; if (!data) return -1;
+        if (w.joined) { meSteam = w.meSteam; for (auto& q : w.players) if (q.peer == w.mePeer) meName = q.name; }
+        myPeer = w.mePeer; menuOpen = w.settings && !w.setting(0x32);
+        const u64 me = P->ptr(data + WL::D_ME); const bool admin = Proc::isPtr(me) && P->rd<u8>(me + WL::P_ADMIN);
+#ifdef CHECKS
+        if (getenv("SW_AS_ADMIN")) return 2;
+        if (getenv("SW_MENU_OPEN")) menuOpen = true; else if (w.joined) menuOpen = false; if (getenv("SW_AS_CLIENT")) return 1;
+#endif
+        return !w.joined ? 0 : admin ? 2 : 1;
     }
+    // Whether this server has a player with this Steam ID and number.
+    bool hasPlayer(u64 scene, u64 steam, int peer) {
+        if (scene != lastScene) { lastScene = scene; data = 0; } if (!data) findData(scene - L::STATE_SCENE);
+        World w; players(w); for (auto& q : w.players) if (q.steam == steam && q.peer == peer) return true; return false;
+    }
+    u64 meSteam = 0; std::string meName;                     // set by guest(), 0 unless you joined a server
+    std::atomic<u64> lookFor{0};                             // on a server: the player who is sitting at this PC
     std::shared_ptr<World> read(u64 scene, double now) {
         auto w = std::make_shared<World>();
         LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
@@ -395,18 +413,31 @@ private:
 
     void players(World& w) {
         if (!data) return;
-        u64 me = P->ptr(data + WL::D_ME);
-        for (u64 p : B->ringPtrs(data + WL::D_PLAYERS)) {
+        const u64 me = P->ptr(data + WL::D_ME); const bool host = !_stricmp(P->exe.c_str(), "server64.exe");
+        const uint16_t mine = Proc::isPtr(me) ? P->rd<uint16_t>(me + WL::P_PEER) : P->rd<uint16_t>(data + WL::D_PEER);
+        w.joined = !host && mine && mine != 0xFFFF;
+#ifdef CHECKS
+        if (getenv("SW_AS_CLIENT")) w.joined = true;
+#endif
+        auto list = B->ringPtrs(data + (w.joined ? WL::D_PLAYERS_CLIENT : WL::D_PLAYERS)); if (list.empty() && !host) list = B->ringPtrs(data + (w.joined ? WL::D_PLAYERS : WL::D_PLAYERS_CLIENT));
+        if (w.joined && Proc::isPtr(me) && std::find_if(list.begin(), list.end(), [&](u64 p) { return P->rd<uint16_t>(p + WL::P_PEER) == mine; }) == list.end()) list.push_back(me);
+        for (u64 p : list) {
             WPlayer q;
             q.addr = p; q.peer = P->rd<uint16_t>(p + WL::P_PEER); q.name = B->text(p + WL::P_NAME, 200);
             q.admin = P->rd<u8>(p + WL::P_ADMIN); q.auth = P->rd<u8>(p + WL::P_AUTH); q.steam = P->rd<u64>(p + WL::P_STEAM);
             q.object = P->ptr(p + WL::P_OBJECT);
-            if (p == me) { w.mePeer = q.peer; w.meSteam = q.steam; }
+            if ((p == me && !(host && lookFor && w.meSteam == lookFor)) || (w.joined && q.peer == mine)) {
+                w.mePeer = q.peer; w.meSteam = q.steam;
+                if (Proc::isPtr(me) && p != me) { if (!q.steam) w.meSteam = q.steam = P->rd<u64>(me + WL::P_STEAM); if (!Proc::isPtr(q.object)) q.object = P->ptr(me + WL::P_OBJECT); if (q.name.empty()) q.name = B->text(me + WL::P_NAME, 200); }
+            }
+            if (host && lookFor && q.steam == lookFor) { w.mePeer = q.peer; w.meSteam = q.steam; }
             w.players.push_back(q);
         }
-        w.joined = _stricmp(P->exe.c_str(), "server64.exe") != 0 && (w.mePeer > 0 || (w.mePeer < 0 && w.players.size() > 1));
         w.hidePlayers = w.joined && !w.setting(0x58);
         w.hideVehicles = w.joined && !w.setting(0x59);
+#ifdef CHECKS
+        if (const char* t = getenv("SW_AS_CLIENT")) { if (*t == '2') w.hidePlayers = w.hideVehicles = false; WPlayer q; q.peer = 2; q.name = "BobTheTester"; for (u64 o : B->ringPtrs(w.scene + WL::S_OBJECTS)) if (P->rd<int>(o + WL::O_TYPE) == 1) { q.object = o; break; } w.mePeer = 2; w.players.push_back(q); }
+#endif
     }
     WObj object(u64 a) const {
         WObj o;
@@ -452,6 +483,9 @@ private:
     }
     void vehicles(World& w) {
         for (u64 e : B->ringPtrs(w.scene + WL::S_ENTITIES)) {
+#ifdef CHECKS
+            if (getenv("SW_AS_CLIENT")) break;
+#endif
             u8 b[WL::E_SIZE];
             if (!P->read(e, b, sizeof b) || get<int>(b, WL::E_KIND) != 2) continue;
             WVeh v;
@@ -473,6 +507,19 @@ private:
                 for (u32 i = 0; i < r.count; ++i) { u64 x = r.data + (r.head + i) % r.cap * 0x18ull; v.authors.push_back({P->ptr(x), B->text(x + 8, 200)}); }
             if (v.name.empty() && v.vehicle) v.name = B->text(v.vehicle + L::V_NAME, 300);
             w.vehs.push_back(std::move(v));
+        }
+        if (!w.joined) return;
+        for (u64 m : B->ringPtrs(w.scene + WL::S_MARKS)) {
+            WVeh v; v.addr = m; v.id = P->rd<int>(m + WL::M_ID); v.pos = P->rd<P3>(m + WL::M_POS); if (w.veh(v.id) || !finite(v.pos)) continue;
+            v.name = B->text(m + WL::M_NAME, 300); v.editable = P->rd<u8>(m + WL::M_EDITABLE); v.bench = P->rd<u8>(m + WL::M_ORIGIN) == 1;
+            const std::string by = B->text(m + WL::M_AUTHOR, 200); if (!by.empty()) v.authors.push_back({0, by}); w.vehs.push_back(std::move(v));
+        }
+        for (u64 e : B->ringPtrs(w.scene + L::SCENE_VEHICLES)) {
+            struct { u8 removed, pad[3]; int id; u64 veh; u32 type; } z{}; u8 m[0x80]; Ring r;
+            if (!P->read(e, &z, 20) || z.type != L::VE_IS_VEHICLE || z.removed || !Proc::isPtr(z.veh) || !B->ring(z.veh, r) || !r.count || !P->read(z.veh + L::V_XFORM, m, sizeof m) || !finite(at(m))) continue;
+            WVeh* v = const_cast<WVeh*>(w.veh(z.id)); if (!v) { w.vehs.push_back({}); v = &w.vehs.back(); v->id = z.id; }
+            v->addr = e; v->vehicle = z.veh; v->loaded = true; v->group = P->rd<int>(e + WL::LE_GROUP); v->pos = at(m); v->yaw = yawOf(m);
+            if (v->name.empty()) v->name = B->text(e + WL::LE_NAME, 300); if (v->name.empty()) v->name = B->text(z.veh + L::V_NAME, 300);
         }
     }
     void walk(std::vector<WTile>& out, int grid, u64 n, int x, int z, int size, int depth) const {
@@ -588,6 +635,7 @@ private:
         for (auto& v : w.vehs) if (v.vehicle) byAddr[v.vehicle] = &v;
         std::unordered_map<u64, WPlayer*> byObj;
         for (auto& p : w.players) if (Proc::isPtr(p.object)) byObj[p.object] = &p;
+        if (w.joined) for (auto& o : w.objs) if (o.person() && !byObj.count(o.addr)) { const uint16_t n = P->rd<uint16_t>(o.addr + WL::O_PEER); for (auto& p : w.players) if (n != 0xFFFF && p.peer == n && !Proc::isPtr(p.object)) { p.object = o.addr; byObj[o.addr] = &p; } }
         for (auto& o : w.objs) {
             auto p = byObj.find(o.addr);
             if (p != byObj.end()) { o.peer = p->second->peer; o.name = p->second->name; p->second->objId = o.id; p->second->pos = o.pos; p->second->placed = true; }
@@ -615,13 +663,13 @@ private:
             }
         }
         if (!w.joined) return;
-        if (w.hideVehicles && me)
-            w.vehs.erase(std::remove_if(w.vehs.begin(), w.vehs.end(), [&](const WVeh& v) { return !w.mine(v, *me); }), w.vehs.end());
-        if (w.hidePlayers)
-            w.objs.erase(std::remove_if(w.objs.begin(), w.objs.end(), [&](const WObj& o) { return o.peer >= 0 && o.peer != w.mePeer; }), w.objs.end());
-        if (w.hideVehicles)
-            w.objs.erase(std::remove_if(w.objs.begin(), w.objs.end(), [&](const WObj& o) { return o.seatVeh && o.peer != w.mePeer && !w.veh(o.seatVehId); }), w.objs.end());
-        if (w.hidePlayers) for (auto& p : w.players) if (p.peer != w.mePeer) p.placed = false;
+        // What the server's map hides is only shown where you could walk over and see it.
+        const bool here = me && me->placed; const P3 my = here ? me->pos : P3{};
+        auto close = [&](const P3& p) { const double x = p.x - my.x, y = p.y - my.y, z = p.z - my.z; return here && x * x + y * y + z * z < 100.0 * 100; };
+        if (w.hideVehicles) w.vehs.erase(std::remove_if(w.vehs.begin(), w.vehs.end(), [&](const WVeh& v) { return !(me && w.mine(v, *me)) && !close(v.pos); }), w.vehs.end());
+        if (w.hidePlayers) w.objs.erase(std::remove_if(w.objs.begin(), w.objs.end(), [&](const WObj& o) { return o.peer >= 0 && o.peer != w.mePeer && !close(o.pos); }), w.objs.end());
+        if (w.hideVehicles) w.objs.erase(std::remove_if(w.objs.begin(), w.objs.end(), [&](const WObj& o) { return o.seatVeh && o.peer != w.mePeer && !close(o.pos) && !w.veh(o.seatVehId); }), w.objs.end());
+        if (w.hidePlayers) for (auto& p : w.players) if (p.peer != w.mePeer && !close(p.pos)) p.placed = false;
         if (w.hideVehicles) w.shots.clear();
     }
 };

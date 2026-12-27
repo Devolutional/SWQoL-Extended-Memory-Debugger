@@ -1,8 +1,8 @@
 //! Lets the player see further: view distance, fog, trees and the parts of vehicles.
 //!
 //! Nothing changes until one of the sliders is moved. The game's own slider ends at 20 km. The fog has
-//! a floor that hides everything beyond that, so it is lowered along with it. Vehicles still vanish
-//! where the game unloads them.
+//! a floor that hides everything beyond that, so it is lowered along with it. Vehicles and objects
+//! vanish where the game unloads them, 2100 m from every player; that distance can be raised too.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,6 +16,10 @@ use memory_rs::{
 use super::{editor_tools::world, MemoryRegionExt, Tweak, TweakBuilder, TweakConfig};
 
 const METRES: u32 = 20_000;
+/// Metres at which the running world loads and unloads things, as the game starts it with. Each is followed by its square.
+/// The first two are for vehicles and objects, the others are kept in step with them.
+const LOADING: [f32; 5] = [1900., 2100., 2500., 1600., 1800.];
+const LOADED: u32 = 1900;
 const PARTS: u32 = 750;
 const TREES: u32 = 1500;
 
@@ -30,6 +34,7 @@ struct Distance {
 }
 
 struct Patches {
+    loaded: Distance,
     view: Distance,
     parts: Distance,
     trees: Distance,
@@ -85,7 +90,17 @@ struct Row {
     field: fn(&mut Patches) -> &mut Distance,
 }
 
-const ROWS: [Row; 3] = [
+const ROWS: [Row; 4] = [
+    Row {
+        name: "Vehicles stay loaded",
+        off: "game's own, 1900 m",
+        tooltip: "How far from you vehicles, people and objects keep existing, moving and running their logic.\nThe game's own: loaded within 1900 m, unloaded beyond 2100 m. This is what cuts off radars, and everything else, when you leave your vehicle behind.\nWorks where the world is yours: single player, or hosting. Everything within the distance costs processor time, so raise it only as far as you need.",
+        switch: "change_loaded",
+        key: "loaded_metres",
+        min: 1900,
+        max: 20_000,
+        field: |patches| &mut patches.loaded,
+    },
     Row {
         name: "View distance",
         off: "game's own setting",
@@ -122,6 +137,17 @@ pub struct DrawDistanceTweak {
     patches: Arc<Mutex<Patches>>,
     /// Where the game keeps the distances of the trees, and what they were.
     trees: Option<(usize, [f64; 2])>,
+    /// Where the running world's loading distances are, once changed.
+    loading: Option<usize>,
+}
+
+type Loading = [[f32; 2]; 5];
+
+/// The game's distances, moved out so that the first one is `metres`.
+fn loading(metres: u32) -> Loading {
+    #[allow(clippy::cast_precision_loss)]
+    let more = metres.max(LOADED) as f32 - LOADING[0];
+    LOADING.map(|d| [d + more, (d + more) * (d + more)])
 }
 
 impl TweakConfig for DrawDistanceTweak {
@@ -177,6 +203,7 @@ impl Tweak for DrawDistanceTweak {
         let detail = constant(builder, detail + 14, 750. * 750.).context("Vehicle parts")?;
 
         let patches = Arc::new(Mutex::new(Patches {
+            loaded: Distance { on: false, metres: LOADED },
             view: Distance { on: false, metres: METRES },
             parts: Distance { on: false, metres: PARTS },
             trees: Distance { on: false, metres: TREES },
@@ -185,7 +212,7 @@ impl Tweak for DrawDistanceTweak {
             detail,
         }));
 
-        Ok(Self { patches, trees: None })
+        Ok(Self { patches, trees: None, loading: None })
     }
 
     fn load_config(&mut self, config: &toml::value::Table) -> anyhow::Result<()> {
@@ -230,11 +257,13 @@ impl Tweak for DrawDistanceTweak {
 
     fn uninit(&mut self) -> anyhow::Result<()> {
         self.restore_trees();
+        self.restore_loading();
         self.off();
         Ok(())
     }
 
     fn constant_render(&mut self, _ui: &Ui) -> anyhow::Result<()> {
+        self.load_far();
         let (on, far) = {
             let patches = self.patches.lock().unwrap();
             (patches.trees.on, f64::from(patches.trees.metres))
@@ -308,6 +337,38 @@ impl DrawDistanceTweak {
         }
         if changed {
             patches.apply();
+        }
+    }
+
+    /// Set in the running world, which starts with the game's own again after every load.
+    fn load_far(&mut self) {
+        let wanted = self.patches.lock().unwrap().loaded;
+        if !wanted.on {
+            self.restore_loading();
+            return;
+        }
+        let Some(at) = world::loading() else {
+            self.loading = None;
+            return;
+        };
+        let Some(now) = world::peek::<Loading>(at) else { return };
+        let wanted = loading(wanted.metres);
+        if now == wanted {
+            return;
+        }
+        // Only ever over the game's own numbers or ours, and not on somebody else's server: it decides there.
+        let ours = self.loading == Some(at);
+        if (ours || now == loading(LOADED)) && world::guest() == Some(false) {
+            self.loading = Some(at);
+            unsafe { (at as *mut Loading).write_volatile(wanted) };
+        }
+    }
+
+    fn restore_loading(&mut self) {
+        if let Some(at) = self.loading.take() {
+            if world::loading() == Some(at) {
+                unsafe { (at as *mut Loading).write_volatile(loading(LOADED)) };
+            }
         }
     }
 

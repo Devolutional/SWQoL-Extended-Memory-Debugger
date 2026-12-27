@@ -8,8 +8,10 @@ Background for the numbers you see. You don't need it to use the program.
 * [Classes, Calls and Memory](#classes-calls-and-memory)
 * [World map, NPCs, Radios and Game data](#world-map-npcs-radios-and-game-data)
 * [Fluids, Electric and Torque](#fluids-electric-and-torque)
+* [Electric use of every block](#electric-use-of-every-block)
 * [How much force modular engines give](#how-much-force-modular-engines-give)
 * [The in-game overlay](#the-in-game-overlay)
+* [On somebody else's server](#on-somebody-elses-server)
 * [Limits](#limits)
 
 ## Block map and flight
@@ -59,9 +61,7 @@ Hull, wing and propulsion forces use the game's own formulas. A hovering test he
 
 **Ballistics**: muzzle speed, drag and lifetime are read from the running game. The calculator repeats the game's own steps, including gravity that falls off with height, wind, and rounds that disappear below 50 m/s. *Copy as Lua* gives you the same calculation for a microcontroller. Rockets are not included.
 
-On somebody else's server the World map and NPCs pages follow that server's *map_show_players* and *map_show_vehicles* settings: what its map hides is not shown here.
-
-Command line: `--dump out.json` writes all vehicles to a file without opening a window, `--inject` loads the overlay, `--pid N` picks a process, `--tab N` opens a tab (9 World, 10 NPCs, 11 Data, 12 Radios, 13 Fluids, 14 Electric, 15 Torque, 16 Classes, 17 Calls, 18 Player).
+Command line: `--dump out.json` writes all vehicles to a file without opening a window, `--inject` loads the overlay, `--pid N` picks a process, `--open FILE` opens a vehicle, microcontroller or addon, `--tab N` opens a tab (9 World, 10 NPCs, 11 Data, 12 Radios, 13 Fluids, 14 Electric, 15 Torque, 16 Classes, 17 Calls, 18 Player, 19 Performance, 20 Game overlay, 21 Files, 22 Component mods).
 
 ## Fluids, Electric and Torque
 
@@ -71,6 +71,15 @@ They show the vehicle selected at the top. Click a port to select its block, rig
 * Flow is what the port moves per second at 60 ticks: *gives* is into the pipe, *takes* is out of it.
 * *Power it gets* is the charge the block sees. The time until empty is measured over the last 8 seconds.
 * "Drives it" and "Slows it" compare the blocks on one shaft with each other. The game has no unit for that number.
+
+## Electric use of every block
+
+Read out of the game's code, and measured on a running game for 156 electric blocks. *Game data > Electric use* has the list, *Formulas* the calculations.
+
+* A block takes `amount x charge` each tick, 60 ticks a second. On a half-empty battery it gets half, and works half as well.
+* One battery gives at most 10 units per tick. Batteries hold 1,600, 12,800 and 256,000 units.
+* The numbers are for a full battery. "From the code" marks the few that were not measured.
+* Lua blocks of mods work out their use in their script, so the list can't know it.
 
 ## How much force modular engines give
 
@@ -100,6 +109,8 @@ Read out of the game's engine code and measured on a running 24-cylinder engine:
 
 **Radar targets**: a box around every vehicle a radar should pick up, worked out with the game's own rule: inside the field of view, inside the effective range, and heavy enough for the distance. Green is in the beam now, yellow is inside the sweep, so the beam gets there. The number is the signal strength. At most the 8 strongest for each radar.
 
+**Radar ID and data** is what the radar really has on its composite, read from its last scan. For ID slot 1 that is on/off 1 and numbers 1 to 4, for slot 2 on/off 2 and numbers 5 to 8, and so on: distance, azimuth, elevation (both in turns), and the ticks since it was seen. The game's noise is in these numbers, so they jump a little around the real place.
+
 **Weapon trajectories**: the path of every gun and rocket launcher for the way it points, the ammo it holds, the speed of its vehicle and the wind. The label has the ammo, range, flight time and spread. The path ends at sea level, or where the round vanishes or its fuse ends it.
 
 Hills and buildings are not checked for either of them, so a target behind a hill still gets a box.
@@ -108,8 +119,9 @@ Hills and buildings are not checked for either of them, so a target behind a hil
 
 * A longer view distance also thins the clear-weather haze to match. Real fog, rain and storms stay.
 * More distance costs frame rate, above all parts and trees.
-* Vehicles and objects still disappear where the game unloads them. Nothing is there to draw beyond that point.
-* The distance on the *Radars and weapons* page is only for what the overlay draws. On somebody else's server that stays at 100 m.
+* **Why radar drawings used to stop about 2 km from your vehicle:** the game unloads it there. Nothing runs on it any more, radars included. *Vehicles stay loaded* moves that distance. Vehicles that are unloaded anyway are drawn as they were.
+* It also keeps every other vehicle within the distance running, so a large value costs a lot of processor time in a busy world.
+* The distance on the *Radars and weapons* page is only for what the overlay draws. On somebody else's server other people's vehicles stay at 100 m.
 
 **Editor pages**
 
@@ -129,8 +141,21 @@ Hills and buildings are not checked for either of them, so a target behind a hil
 * Editor Tools only start on game build v1.15.33. On another build they say so, and the rest keeps working if its patterns still match.
 * Settings are saved to `swEditorOverlay.toml` in the game folder. An existing `swQolSuite.toml` is read as a starting point and never changed.
 
+## On somebody else's server
+
+The Live Editor and the overlay read the world as a guest too, but the server sends a guest less:
+
+* What can be changed there is on [Changing things](3-Changing-Things.md#as-a-guest-on-somebody-elses-server). Changes go to the server as the same requests that the game's own menus send.
+* Vehicles and players show up as far as the server's *map_show_vehicles* and *map_show_players* settings allow. What its map hides is only listed within 100 m of you.
+* The server does not send who spawned a vehicle, only its author. A vehicle counts as yours if you sit in it, if the author's name is yours, or if you press *Mark as mine*. A workshop vehicle you spawned has to be marked by hand.
+* Vehicles out of your loading distance have a place on the map but no blocks.
+* *Vehicles stay loaded* has no effect, the server decides that.
+
+This part was tested in pieces: a real server accepted every request, and the way they are sent was checked in the code of the game's exe. It was not tried in a joined game.
+
 ## Limits
 
+* The block editor does not edit the inside of a microcontroller that is on a vehicle. Its file can be edited on the *Files* page.
 * Only vehicles the game is simulating exist as objects. Far away, unloaded vehicles have nothing to read.
 * Rope nodes are listed, but not who they are connected to.
 * Offsets are for v1.15.33. After a game update the tool re-detects the block and vehicle layout, warns in the status bar, and named fields may be wrong until `src/model.h` and `src/fieldmap.inc` are updated.

@@ -1,5 +1,5 @@
 // What blocks look like. Hull blocks are drawn from the surfaces in the game's memory, everything else from the .mesh files in
-// the game's own folder (rom\meshes), found through the definition of the block (rom\data\definitions).
+// the game's own folder (rom\meshes) or from the mod the block comes with, found through the definition of the block.
 #pragma once
 #include <atomic>
 #include <cmath>
@@ -12,8 +12,7 @@
 #include <unordered_set>
 #include <vector>
 #include "map3d.h"
-
-typedef uint16_t u16;
+#include "defs.h"
 
 struct BlockArt {
     enum { TYPE_FORCE = 2, TYPE_WHEEL = 4, TYPE_WHEEL_ADV = 41, DEF_MIRROR = 0x40, DEF_SURFACES = 0x48, C_COLORS = 0x60, C_FACES = 0x70, C_BLADES = 0x264, C_BLADES_LEFT = 0x304, MOST_VERTICES = 7000000 };
@@ -23,6 +22,7 @@ struct BlockArt {
     struct Look { Mesh mesh, blade; std::vector<Face> faces; std::map<std::string, std::string> attr; bool known = false; bool flat = false; };
 
     std::string rom;                                             // game folder
+    Library* lib = nullptr;                                      // all blocks, once it has read them
     int missing = 0;
 
     static u32 paintSlot(int k) { return 0xFFFFFFF0u + k; }
@@ -32,9 +32,10 @@ struct BlockArt {
         auto it = looks.find(d.addr);
         if (it != looks.end()) return it->second;
         auto k = std::make_shared<Look>();
-        const int flags = P.rd<int>(d.addr + DEF_MIRROR);
+        const int flags = d.shape ? d.mirror : P.rd<int>(d.addr + DEF_MIRROR);
+        std::shared_ptr<const BlockShape> own = d.shape; if (!own && lib && lib->index()) own = lib->shape(d.key);
         const V3 mir{flags & 1 ? -1.f : 1.f, flags & 2 ? -1.f : 1.f, flags & 4 ? -1.f : 1.f};
-        k->attr = attributes(d.key);
+        k->attr = own ? own->attr : attributes(d.key); of = d.key;
         surfaces(P, d, mir, *k);
         if (!k->attr.empty()) {
             k->known = true;
@@ -92,10 +93,11 @@ struct BlockArt {
             if (!art[i]) continue;
             const Look& k = *art[i];
             if (k.flat) { out.cubes++; out.unknown += !k.known; continue; }
-            u32 colors[3]; if (!P.read(c.addr + C_COLORS, colors, 12)) for (u32& q : colors) q = c.color;
+            u32 colors[3]; if (c.paint) memcpy(colors, c.paint->color, 12); else if (!P.read(c.addr + C_COLORS, colors, 12)) for (u32& q : colors) q = c.color;
             std::vector<u32> own;
             struct { u64 p; u32 n; } list{};
-            if (paint && !k.faces.empty() && P.read(c.addr + C_FACES, &list, 12) && Proc::isPtr(list.p) && list.n && list.n < 4096) { own.resize(list.n); if (!P.read(list.p, own.data(), list.n * 4)) own.clear(); }
+            if (paint && c.paint) own = c.paint->faces;
+            else if (paint && !k.faces.empty() && P.read(c.addr + C_FACES, &list, 12) && Proc::isPtr(list.p) && list.n && list.n < 4096) { own.resize(list.n); if (!P.read(list.p, own.data(), list.n * 4)) own.clear(); }
             const u32 plain = paint ? colors[0] : classColor(c);
             for (auto& f : k.faces) {
                 V3 n = turn(c, f.n);
@@ -121,7 +123,7 @@ struct BlockArt {
             };
             put(k.mesh, 0);
             if (k.blade.v.empty()) continue;
-            const u32 all = P.rd<u32>(c.addr + C_BLADES), left = P.rd<u32>(c.addr + C_BLADES_LEFT);
+            const u32 all = c.paint ? c.paint->blades : P.rd<u32>(c.addr + C_BLADES), left = c.paint ? ~0u : P.rd<u32>(c.addr + C_BLADES_LEFT);
             for (u32 b = 0; b < all && b < 32; ++b) if (left >> b & 1) put(k.blade, b * 6.2831853f / all);
         }
         return out;
@@ -133,6 +135,7 @@ struct BlockArt {
 private:
     std::unordered_map<u64, std::shared_ptr<const Look>> looks;
     std::unordered_map<std::string, std::shared_ptr<const Mesh>> files;
+    std::string of;                                              // block whose meshes are being read
 
     static Map3D::Vertex vertex(V3 p, V3 n, u32 color, int comp) {
         Map3D::Vertex x{}; x.p[0] = p.x; x.p[1] = p.y; x.p[2] = p.z; x.n[0] = n.x; x.n[1] = n.y; x.n[2] = n.z; x.uv[0] = x.uv[1] = 0.5f; x.color = color | 0xFF000000u; x.comp = comp; return x;
@@ -164,11 +167,18 @@ private:
 
     // One of the game's .mesh files: vertices of 28 bytes (position, color, normal), then 16-bit indices.
     std::shared_ptr<const Mesh> file(const std::string& name) {
-        auto it = files.find(name);
+        auto ix = lib ? lib->index() : nullptr; const BlockDef* bd = ix ? ix->find(of) : nullptr;
+        const std::string id = (bd && bd->mod >= 0 ? std::to_string(bd->mod) + "|" : "") + name;
+        auto it = files.find(id);
         if (it != files.end()) return it->second;
+        std::string s; if (ix) s = lib->bytes(of, name); else { std::string path = rom + "\\rom\\" + name; for (char& c : path) if (c == '/') c = '\\'; s = readFile(path); }
+        auto m = read(s); if (m->v.empty()) ++missing;
+        files[id] = m;
+        return m;
+    }
+public:
+    static std::shared_ptr<Mesh> read(const std::string& s) {
         auto m = std::make_shared<Mesh>();
-        std::string path = rom + "\\rom\\" + name; for (char& c : path) if (c == '/') c = '\\';
-        const std::string s = readFile(path);
         u16 n = 0; u32 count = 0;
         if (s.size() > 18 && !memcmp(s.data(), "mesh", 4)) {
             memcpy(&n, &s[8], 2);
@@ -191,10 +201,9 @@ private:
                 for (u32 i = 0; i < count; ++i) { u16 q; memcpy(&q, &s[at + 4 + i * (size_t)2], 2); if (kind[i] != 2) (kind[i] == 1 ? m->glass : m->i).push_back(q < n ? q : 0); }
             }
         }
-        if (m->v.empty()) ++missing;
-        files[name] = m;
         return m;
     }
+private:
     void add(const std::string& name, V3 at, V3 mir, Mesh& k) {
         if (name.empty()) return;
         auto m = file(name);
@@ -233,14 +242,29 @@ private:
         return true;
     }
 
+    struct RawSide { V3i cell; int side, turn; int m[9]; int shape; };
     void surfaces(const Proc& P, const Def& d, V3 mir, Look& k) const {
-        struct { u64 p; u32 cap, head, n; } r;
-        if (!P.read(d.addr + DEF_SURFACES, &r, 20) || !Proc::isPtr(r.p) || !r.n || r.n > 4096 || r.cap > 65536 || r.n > r.cap) return;
-        std::vector<u64> list(r.cap); if (!P.read(r.p, list.data(), r.cap * 8ull)) return;
-        V3 sn; float sd = 0; const bool cut = slope(d, mir, sn, sd);
-        for (u32 i = 0; i < r.n; ++i) {
-            struct { V3i cell; int side, turn; int m[9]; int shape; } q;
-            if (!P.read(list[(r.head + i) % r.cap], &q, sizeof q) || q.shape <= 0 || q.shape > 64) continue;
+        std::vector<RawSide> all; const bool file = d.shape != nullptr;
+        if (file) {   // the matrices the game makes from direction and rotation
+            static const int A[6][3] = {{0, -1, 0}, {0, 1, 0}, {1, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {1, 0, 0}}, C[6][3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, -1, 0}, {0, 1, 0}};
+            for (auto& s : d.shape->sides) {
+                RawSide q{s.at, s.side, s.turn, {}, s.shape}; if (s.side < 0 || s.side > 5) { q.shape = 0; all.push_back(q); continue; }
+                q.m[3 + s.side / 2] = s.side & 1 ? -1 : 1; const int t = s.turn & 3;
+                for (int i = 0; i < 3; ++i) { const int x = A[s.side][i], z = C[s.side][i]; q.m[i] = t == 0 ? x : t == 1 ? -z : t == 2 ? -x : z; q.m[6 + i] = t == 0 ? z : t == 1 ? x : t == 2 ? -z : -x; }
+                all.push_back(q);
+            }
+        } else {
+            struct { u64 p; u32 cap, head, n; } r;
+            if (!P.read(d.addr + DEF_SURFACES, &r, 20) || !Proc::isPtr(r.p) || !r.n || r.n > 4096 || r.cap > 65536 || r.n > r.cap) return;
+            std::vector<u64> list(r.cap); if (!P.read(r.p, list.data(), r.cap * 8ull)) return;
+            for (u32 i = 0; i < r.n; ++i) { RawSide q{}; if (!P.read(list[(r.head + i) % r.cap], &q, sizeof q)) q.shape = 0; all.push_back(q); }
+        }
+        // From a file the shape is made as it is written and flipped at the end, the game's memory has it flipped already.
+        const V3 one{1, 1, 1}, how = file ? one : mir;
+        V3 sn; float sd = 0; const bool cut = slope(d, how, sn, sd);
+        for (u32 i = 0; i < all.size(); ++i) {
+            const RawSide& q = all[i];
+            if (q.shape <= 0 || q.shape > 64) continue;
             Face f; f.cell = q.cell; f.slot = (int)i;
             const V3 mid{(float)q.cell.x, (float)q.cell.y, (float)q.cell.z};
             const bool straight = q.shape <= 5 || (q.shape >= 9 && q.shape <= 20);
@@ -259,6 +283,7 @@ private:
             else if (q.shape == 2) half(q.side, q.m, n, mid, f.p);
             else f.side = q.side;
             f.n = n;
+            if (file) { auto fl = [&](V3 p) { return V3{p.x * mir.x, p.y * mir.y, p.z * mir.z}; }; for (auto& p : f.p) p = fl(p); f.n = fl(n); f.cell = {(int)(f.cell.x * mir.x), (int)(f.cell.y * mir.y), (int)(f.cell.z * mir.z)}; }
             if (f.p.size() >= 3) k.faces.push_back(f);
         }
     }

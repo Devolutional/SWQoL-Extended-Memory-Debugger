@@ -4,11 +4,12 @@
 static struct { u32 of = 0; double pos[3] = {}; char find[64] = ""; } NE;
 
 // player: the player whose character this is. It has no AI, but the vital signs matter.
+static void PostMove(const P3& to);
 static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WPlayer* player = nullptr) {
     if (!S.proc || !S.B) return;
     const Proc& P = *S.proc; const float fs = ImGui::GetFontSize(); gNpcTools.find(P);
-    const std::string why = MemBlocked();
-    if (!why.empty()) ImGui::TextColored(cDim, ME.on ? "%s" : "Tick Allow editing to change these.", why.c_str());
+    const std::string why = MemBlocked(); const bool guest = W.guest > 0;
+    if (!why.empty() && !(ME.on && W.guest == 1)) ImGui::TextColored(cDim, ME.on ? "%s" : "Tick Allow editing to change these.", why.c_str());
     // straight from the game, so a change shows at once
     const u64 at = listed.addr, id = at + WL::O_ID;
     if (P.rd<u32>(id) != listed.id) { ImGui::TextColored(cDim, player ? "This character is gone." : "This NPC is gone."); return; }
@@ -19,6 +20,7 @@ static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WP
     auto say = [](const std::string& e) { if (!e.empty()) Toast(e); };
     // Health and what goes with it. Through the game while it is loaded, so other players see it too.
     auto setData = [&](float hp, bool usable, bool isAi) {
+        if (guest) { MemSetT(at + WL::O_HP, MT_F32, hp, who + " HP", 0, id); return; }
         if (body && !gHand.busy() && gNpcTools.data(gHand, P, w, o, hp, usable, isAi).empty()) {
             const u8 a = isAi; const int u = usable ? 1 : 2; MemNote(at + WL::O_HP, MT_F32, &hp, 4, who + " HP", id); MemNote(at + WL::O_AI, MT_U8, &a, 1, who + " AI", id); if (use) MemNote(at + WL::O_INTERACT, MT_I32, &u, 4, who + " can be used", id);
             return;
@@ -61,7 +63,8 @@ static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WP
                 {"Warmth", 0x408, 100, "%.0f %%", "Goes down in cold and rain."}, {"Dryness", 0x410, 100, "%.0f %%", "0 is soaked."}, {"Radiation", 0x414, 100, "%.1f", "0 is clean."}};
             for (auto& q : v) { const u64 a = at + q.off; const std::string what = who + " " + q.name; float x = P.rd<float>(a); ImGui::PushID(q.name); row(q.name, q.tip); ImGui::SetNextItemWidth(fs * 10); if (ImGui::SliderFloat("##v", &x, 0, q.hi, q.fmt, ImGuiSliderFlags_NoRoundToFormat)) MemSetT(a, MT_F32, x, what, 0, id, held(a)); keep(a, MT_F32, 4, what); ImGui::PopID(); }
         }
-        if (!player) {
+        if (!player && guest) { row("AI and target"); ImGui::TextColored(cDim, "only the host can change these"); }
+        if (!player && !guest) {
         ImGui::PushID("ai"); row("AI", "Whether its AI runs, and whether players can pick it up or talk to it.");
         { bool a = ai, u = use != 2; if (ImGui::Checkbox("On", &a)) setData(o.hp, u, a); ImGui::SameLine(0, fs); ImGui::BeginDisabled(!use); if (ImGui::Checkbox("Can be used by players", &u)) setData(o.hp, u, a); ImGui::EndDisabled(); keep(at + WL::O_AI, MT_U8, 1, who + " AI"); }
         ImGui::PopID();
@@ -107,6 +110,7 @@ static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WP
         ImGui::PopID();
 
         }
+        if (!guest) {
         ImGui::PushID("team"); row("Team");
         { int t = P.rd<int>(at + WL::O_TEAM); ImGui::SetNextItemWidth(fs * 5); if (ImGui::InputInt("##v", &t, 1, 1)) MemSetT(at + WL::O_TEAM, MT_I32, std::max(0, std::min(31, t)), who + " team", 0, id, held(at + WL::O_TEAM)); if (you.ok) { ImGui::SameLine(); ImGui::TextColored(cDim, "you are on team %d", you.team); } keep(at + WL::O_TEAM, MT_I32, 4, who + " team"); }
         ImGui::PopID();
@@ -116,25 +120,27 @@ static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WP
           if (h != was) MemSetT(at + WL::O_HOSTILE, MT_I32, h, who + " attacks teams", 0, id, held(at + WL::O_HOSTILE)); keep(at + WL::O_HOSTILE, MT_I32, 4, who + " attacks teams"); }
         ImGui::PopID(); }
 
-        ImGui::PushID("pos"); row("Position", player ? "x, height, z. Moving is sent to the player's game, like server.setPlayerPos." : "x, height, z. Moving goes through the game's own server.setObjectPos.");
+        }
+        const bool own = player && player->peer == w.mePeer;
+        if (!guest || own) { ImGui::PushID("pos"); row("Position", player ? "x, height, z. Moving is sent to the player's game, like server.setPlayerPos." : "x, height, z. Moving goes through the game's own server.setObjectPos.");
         { ImGui::BeginDisabled(!body);
-          auto go = [&](P3 to) { say(player ? gNpcTools.movePlayer(gHand, P, w, o, *player, to) : gNpcTools.move(gHand, P, w, o, to)); NE.pos[0] = to.x; NE.pos[1] = to.y; NE.pos[2] = to.z; };
+          auto go = [&](P3 to) { if (guest) PostMove(to); else say(player ? gNpcTools.movePlayer(gHand, P, w, o, *player, to) : gNpcTools.move(gHand, P, w, o, to)); NE.pos[0] = to.x; NE.pos[1] = to.y; NE.pos[2] = to.z; };
           ImGui::SetNextItemWidth(fs * 15); ImGui::DragScalarN("##v", ImGuiDataType_Double, NE.pos, 3, 0.5f, nullptr, nullptr, "%.1f");
           ImGui::SameLine(); if (ImGui::Button("Move")) go({NE.pos[0], NE.pos[1], NE.pos[2]});
           if (ImGui::Button("Now")) { NE.pos[0] = o.pos.x; NE.pos[1] = o.pos.y; NE.pos[2] = o.pos.z; } Tip("Fill in where it is now: %.1f, %.1f, %.1f", o.pos.x, o.pos.y, o.pos.z);
           if (!player || player->peer != you.peer) { ImGui::SameLine(); ImGui::BeginDisabled(!you.ok); if (ImGui::Button("Bring to me")) go({you.pos.x + 1.5, you.pos.y + 0.5, you.pos.z}); ImGui::EndDisabled(); }
           if (M.marker) { ImGui::SameLine(); if (ImGui::Button("To marker")) { NE.pos[0] = M.mark.x; NE.pos[2] = M.mark.z; } Tip("Fills in the marker of the World map. Set the height, then press Move."); }
           ImGui::EndDisabled(); if (!body) { ImGui::SameLine(); ImGui::TextColored(cDim, "not loaded, go closer"); } ImGui::TableNextColumn(); }
-        ImGui::PopID();
+        ImGui::PopID(); }
 
         if (!gNpcTools.items.empty()) for (int s = 1; s < NpcTools::SLOTS; ++s) {
             struct { int id; float charge; int count; u8 on; } it{}; const u64 a = at + WL::O_ITEMS + s * NpcTools::SLOT_SIZE; P.read(a, &it, 13);
             ImGui::PushID(s); row(NpcTools::slotName(s), s == 1 ? "What it carries. A weapon needs its ammo as the number behind it." : nullptr);
             auto set = [&](int item, bool on, int count, float charge) {
                 struct { int id; float charge; int count; u8 on; } v{item, charge, count, on};
-                if (body) { std::string e = gNpcTools.item(gHand, P, w, o, s, item, on, count, charge); say(e); if (e.empty() && s < 10) MemNote(a, MT_BYTES, &v, 13, who + " " + NpcTools::slotName(s), id); return; } MemSet(a, MT_BYTES, &v, 13, who + " " + NpcTools::slotName(s), 0, id);
+                if (body && !guest) { std::string e = gNpcTools.item(gHand, P, w, o, s, item, on, count, charge); say(e); if (e.empty() && s < 10) MemNote(a, MT_BYTES, &v, 13, who + " " + NpcTools::slotName(s), id); return; } MemSet(a, MT_BYTES, &v, 13, who + " " + NpcTools::slotName(s), 0, id);
             };
-            ImGui::BeginDisabled(s == 10 && !body);
+            ImGui::BeginDisabled(s == 10 && (!body || guest));
             ImGui::SetNextItemWidth(fs * 11);
             if (ImGui::BeginCombo("##i", gNpcTools.itemName(it.id).c_str(), ImGuiComboFlags_HeightLarge)) {
                 static char find[64]; if (ImGui::IsWindowAppearing()) { find[0] = 0; ImGui::SetKeyboardFocusHere(); }

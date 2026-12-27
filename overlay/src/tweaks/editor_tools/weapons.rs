@@ -92,6 +92,7 @@ impl Tables {
     }
 }
 
+#[derive(Clone)]
 pub struct Weapon {
     pub name: String,
     /// World coordinates, metres and metres per second.

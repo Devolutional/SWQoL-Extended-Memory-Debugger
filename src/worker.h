@@ -2,6 +2,7 @@
 #pragma once
 #include "nets.h"
 #include "world.h"
+#include "ownserver.h"
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -43,15 +44,18 @@ public:
     std::string status = "Looking for Stormworks...";
     bool error = false;
     std::atomic<bool> scanning{false}, attached{false}, wantScan{false}, fullScan{false}, direct{false}, paused{false}, wantWorld{false}, wantNets{false}, guard{false};
-    std::atomic<int> guest{-1};              // with guard on: 1 playing on somebody else's server, 0 not, -1 not known yet
+    std::atomic<int> guest{-1};              // with guard on: 0 your own world, 1 a guest on somebody else's server, 2 a guest with admin rights, -1 not known yet
+    std::atomic<bool> menuOpen{false}; std::atomic<int> myPeer{-1};   // as a guest: whether the server's settings menu is open to all, and your peer ID
     std::atomic<float> progress{0};
     std::atomic<u64> selVeh{0};   // first body address identifies a vehicle
     std::atomic<int> selMc{-1};
     std::atomic<int> rateHz{15}, autoScanSec{30};
     std::atomic<DWORD> wantPid{0};
+    OwnServer own;                           // the server on this PC that you joined, if there is one
+    std::atomic<u64> youSteam{0}, meSteam{0}; std::atomic<DWORD> gamePid{0};   // you, and the game you came from, while the editor is attached to your server
 
     void start() { th = std::thread([this] { run(); }); }
-    void stop() { quit = true; if (th.joinable()) th.join(); }
+    void stop() { own.stop(); quit = true; if (th.joinable()) th.join(); }
     static double now() { return GetTickCount64() / 1000.0; }
     static double preciseNow() { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (double)c.QuadPart / f.QuadPart; }
 
@@ -220,7 +224,7 @@ private:
 
     void readWorld(double t) {
         if (!wr) {
-            wr.reset(new WorldReader(builder));
+            wr.reset(new WorldReader(builder)); wr->lookFor = meSteam.load();
             std::lock_guard<std::mutex> g(mu);
             tables = std::make_shared<GameTables>(wr->tables); gameDir = wr->exe;
         }
@@ -243,10 +247,15 @@ private:
                 poll();
                 if (wantWorld && t - lastWorld > 0.095) { lastWorld = t; readWorld(preciseNow()); }
             }
-            if (guard && (guest < 0 || t - lastGuest > 0.5)) {
+            if ((guest < 0 || t - lastGuest > 0.5)) {
                 lastGuest = t;
                 if (!wr) readWorld(preciseNow());
-                guest = builder->scene && builder->sceneOk(builder->scene) ? wr->guest(builder->scene) : direct ? 0 : -1;
+                const bool there = builder->scene && builder->sceneOk(builder->scene); int g = there ? wr->guest(builder->scene) : direct ? 0 : -1; menuOpen = wr->menuOpen.load(); myPeer = wr->myPeer.load();
+                const u64 id = there ? wr->meSteam : 0; own.you(id, wr->meName, myPeer); if (id) youSteam = id;
+#ifdef CHECKS
+                if (getenv("SW_OWN") && g == 1) own.pid = (DWORD)atoi(getenv("SW_OWN"));
+#endif
+                guest = g == 1 && own.pid ? 2 : g;   // your own server: nothing to ask for
             }
             double end = t + 1.0 / std::max(1, rateHz.load());
             Sleep((DWORD)std::max(5.0, std::min(500.0, (end - now()) * 1000)));

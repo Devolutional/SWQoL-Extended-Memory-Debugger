@@ -6,6 +6,7 @@
   * [Vehicle](#vehicle): Overview, Blocks, Logic nodes, Microcontrollers, Fluids, Electric, Torque, Block map, Problems
   * [World](#world): World map, Player, NPCs, Radios, Game data
   * [Code](#code): Classes, Calls, Memory
+  * [Files](#files): Files, Component mods
   * [Tools](#tools): Performance, Game overlay, Watch, HTTP
 * **[Part B: in-game overlay](#part-b-in-game-overlay)**, the menu inside the game
   * [Vehicle editor](#vehicle-editor): Vehicle, Selected part, All parts, Paint, Flight, Radars
@@ -30,6 +31,7 @@ Every vehicle in the world, sorted into groups: yours, other players, NPC, base 
 * Vehicle ID (the same `vehicle_id` addon scripts use), blocks, mass, bodies, wires and microcontrollers
 * Position, speed and rotation of each body
 * What the vehicle is made of, and who is on board
+* **Radar**: which radars have the vehicle on their composite right now, on which ID, and with what distance, azimuth, elevation and age. Below that, the targets of the vehicle's own radars
 * Right-click a vehicle for *Mark as mine*, *Show on map*, *Copy ID* and *Show in memory*
 
 ### Blocks
@@ -78,7 +80,10 @@ The vehicle in **3D** with the game's own block models and paint. Drag to turn, 
 * **Cut** looks inside. **Wires** shows the logic wires. Top, side and front view are there too.
 * **Flight** draws the forces on the vehicle: lift and drag on each hull face, wings, rotors, propellers, jets and rockets. It marks the centers of mass, lift and thrust, and tells you if the air holds the nose steady or turns it away. Use it live, or for a speed and angle you set.
 
+* **Edit blocks** opens the vehicle in the block editor: add, remove, move, turn and paint blocks, and change each block's properties, XML, internal state and wires. See [Building in the block map](3-Changing-Things.md#building-in-the-block-map).
+
 ![Block map in 3D](images/block-map.png)
+![Block editor](images/block-editor.png)
 ![Block map with Flight on](images/flight.png)
 
 ### Problems
@@ -93,6 +98,7 @@ The map of the loaded seed with vehicles, players, NPCs, animals, objects, fires
 
 * **Layers** switches each kind on and off.
 * Click anything for its data. Right-click for a marker, distances and coordinates.
+* Works in single player, as host, and when you join somebody else's server. As a guest you see what that server lets you see, see [Limits](4-How-It-Works.md#on-somebody-elses-server).
 
 ### Player
 
@@ -100,6 +106,7 @@ You, or another player in your world.
 
 * **Can change:** health, breath, warmth, dryness, radiation, position, what you carry, outfit, money, research points, rights, and every named field of your character
 * *No damage*, *Noclip* and *Endless ammo* switches. They count for everybody.
+* **Guests may edit** (as host): opens your world to the Live Editors of everybody who joins
 
 ![Player page](images/player.png)
 
@@ -129,12 +136,16 @@ Values of the whole game, in sections on the left:
 | Weather | Weather at a place, and setting it |
 | Vehicle physics | Forces and speeds of the selected vehicle |
 | Ballistics | Data of every gun, range tables and a firing calculator. *Copy as Lua* gives you the calculation for a microcontroller |
+| Formulas | How the game calculates: electricity, modular engines, torque, fluids, water, air, weapons, radar, radio, world. Open one, type your numbers, and it gives the result |
+| Electric use | What every block takes and gives per tick, idle and working, and how long a battery lasts. Mods included |
 | Settings | The game's own settings |
 | Physics constants | Gravity, air and water drag, friction and more. *Reset all* puts them back |
 | Weapons | The values of each ammo type. Counts for every gun until the game is restarted |
 | Game rules | Fixed rules of the game, for looking up |
 | Values in files | Values from the game's data files |
 | Addresses | Memory addresses of the main objects |
+
+![Formulas](images/formulas.png)
 
 * **Can change:** time, weather, settings, physics constants and weapons
 
@@ -157,6 +168,29 @@ Raw bytes of any object, with field names and the functions that use each field.
 * **Can change:** any value. Double-click to type, right-click for other types and **Hold it**. **Undo** and **Changes** keep track.
 
 ![Memory page during a recording](images/memory-calls.png)
+
+## Files
+
+Works without the game running, too.
+
+### Files
+
+Every vehicle, microcontroller and addon on this PC: your own, the workshop ones you are subscribed to, and those that come with the game. *Open a file...* or dropping one on the window opens any other.
+
+* **Vehicles** open in the block editor. The summary lists blocks, mass, cost, microcontrollers, and the mods it needs.
+* **Microcontrollers**: change names, properties, constants and Lua scripts.
+* **Addons**: edit `script.lua` with syntax colors, look through locations and what spawns there.
+* **Steam names** asks Steam for the titles of your workshop items. Only the item numbers are sent.
+
+### Component mods
+
+All blocks of the game and of every component mod you are subscribed to: SAMA wheels, Turbo, Realistic Turbocharger, JakeIsLoud's Mechanics, Thales' Aviation Parts and so on. New ones show up by themselves.
+
+* **Settings**: every value of the block, and what is usual for its kind
+* **Model** in 3D with its logic nodes, **XML**, **Lua script** and the **Files** packed into the mod
+* **Save as my own mod** makes your own version of any block
+
+![Component mods](images/component-mods.png)
 
 ## Tools
 
@@ -241,10 +275,12 @@ Drawn on spawned vehicles while you play, up to the distance set with *Drawn up 
 |---|---|
 | Radar FOV | The field of view of every radar, as plain lines |
 | Radar Direction and Sweep | Where each radar points right now, with angle and speed |
-| Radar Targets | Boxes around vehicles a radar should pick up. Green: in the beam now. Yellow: within its sweep |
+| Radar Targets | Boxes around vehicles a radar should pick up. Green: in the beam now. Yellow: within its sweep. The text shows the ID slot the radar has it on, the channel numbers of that slot, and its distance, azimuth, elevation and age |
 | Weapon Trajectories | Where each gun and rocket launcher would hit, for the way it points and its ammo |
 
-Hills and buildings are not checked. On somebody else's server this stays within 100 m.
+**Text** has a switch for each kind of text: radar numbers, sweep numbers, target name and distance, target strength, radar ID and data, weapon names, impact numbers. One switch at the top hides all of it, the lines stay. The editor drawings have the same switches for radar FOV, ocean line, pivots, wires and marks.
+
+Hills and buildings are not checked. On somebody else's server, other people's vehicles are only drawn within 100 m.
 
 ### Draw distance
 
@@ -253,8 +289,11 @@ Sliders for how far you can see. Nothing changes until you move one, and *Game's
 | Slider | The game's own | Range |
 |---|---|---|
 | View distance | Your View Distance setting, 20 km at most | 1 to 60 km |
+| Vehicles stay loaded | 1900 m | 1.9 to 20 km |
 | Vehicle parts | 750 m | 0.1 to 10 km |
 | Trees | 500, 1000 or 1500 m by Tree Quality | 0.1 to 6 km |
+
+**Vehicles stay loaded** is the one for your radars. The game takes a vehicle out of the world when you are 2100 m away, and its radars stop with it. With this slider they keep running. It works in single player and when you host.
 
 More distance costs frame rate.
 

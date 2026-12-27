@@ -1,6 +1,7 @@
 // The Player page: everything the game stores about you, or about another player in your world. Included by main.cpp.
 #pragma once
 
+static void OpenToGuests();   // guestui.h
 // Named fields of a character, as in the game's own save code (v1.15.33). Works for players and NPCs.
 struct ObjField { const char* name; u32 off; int type; const char* tip; };
 static const ObjField kObjFields[] = {
@@ -43,10 +44,10 @@ static void TabPlayer() {
     if (!p && !w.players.empty()) p = &w.players[0];
     ImGui::SetNextItemWidth(fs * 13);
     if (ImGui::BeginCombo("##pp", p ? (p->name + (p->peer == w.mePeer ? " (you)" : "")).c_str() : "No player")) { for (auto& q : w.players) { ImGui::PushID(q.peer); if (ImGui::Selectable(Fmt("%s%s, peer %d", q.name.c_str(), q.peer == w.mePeer ? " (you)" : "", q.peer).c_str(), p == &q)) peer = q.peer; ImGui::PopID(); } ImGui::EndCombo(); }
-    ImGui::SameLine(); MemBar(false);
+    ImGui::SameLine(); MemBar(false); OpenToGuests();
     const WObj* o = p && p->objId ? w.obj(p->objId) : nullptr;
     if (!p) { ImGui::Dummy(ImVec2(0, fs)); ImGui::TextColored(cDim, "No player is in this world."); return; }
-    if (w.joined && MemBlocked().empty()) ImGui::TextColored(cWarn, "You are on somebody else's server");
+    if (w.joined && MemBlocked().empty()) ImGui::TextColored(cWarn, W.own.pid ? "This is your own server. Health, breath, warmth, items and your position are sent to it. For the rest press Edit on the server." : "You are an admin on this server. Health, breath, warmth, items and your position are sent to it, the rest changes on your PC only.");
 
     ImGui::BeginChild("pl", ImVec2(ImGui::GetContentRegionAvail().x * 0.56f, 0));
     if (!o) ImGui::TextColored(cDim, "%s has no character in the world right now.", p->name.c_str());
@@ -73,8 +74,8 @@ static void TabPlayer() {
                 auto text = [&](const char* k, const std::string& v, const char* tip = nullptr) { row(k, tip); ImGui::TextWrapped("%s", v.c_str()); };
                 text("Name", p->name); text("Peer ID", std::to_string(p->peer), "The number addon scripts use for this player.");
                 row("Steam ID"); if (p->steam) { if (Link(std::to_string(p->steam), 1)) Copy(std::to_string(p->steam)); Tip("Click to copy"); } else ImGui::TextColored(cDim, "none");
-                const u64 pid = p->addr + WL::P_PEER; const bool off = !MemBlocked().empty();
-                row("Rights", "What server.addAdmin and server.addAuth set."); ImGui::BeginDisabled(off);
+                const u64 pid = p->addr + WL::P_PEER; const bool off = W.guest > 0 || !MemBlocked().empty();
+                row("Rights", "What server.addAdmin and server.addAuth set. Only the server can give them."); ImGui::BeginDisabled(off);
                 { bool a = S.proc->rd<u8>(p->addr + WL::P_ADMIN) != 0, b = S.proc->rd<u8>(p->addr + WL::P_AUTH) != 0; if (ImGui::Checkbox("Admin", &a)) MemSetT<u8>(p->addr + WL::P_ADMIN, MT_U8, a, p->name + " admin", 0, pid); ImGui::SameLine(); if (ImGui::Checkbox("Authorised", &b)) MemSetT<u8>(p->addr + WL::P_AUTH, MT_U8, b, p->name + " auth", 0, pid); }
                 ImGui::EndDisabled();
                 if (w.moneyAt) {

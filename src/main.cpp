@@ -68,7 +68,7 @@ struct UI {
     int dataPage = -1;
 } S;
 
-enum { TAB_OVERVIEW, TAB_COMPS, TAB_NODES, TAB_MC, TAB_MAP, TAB_PROBLEMS, TAB_WATCH, TAB_MEMORY, TAB_HTTP, TAB_WORLD, TAB_NPCS, TAB_DATA, TAB_RADIOS, TAB_FLUIDS, TAB_ELECTRIC, TAB_TORQUE, TAB_CLASSES, TAB_CALLS, TAB_PLAYER, TAB_PERF, TAB_OVERLAY };
+enum { TAB_OVERVIEW, TAB_COMPS, TAB_NODES, TAB_MC, TAB_MAP, TAB_PROBLEMS, TAB_WATCH, TAB_MEMORY, TAB_HTTP, TAB_WORLD, TAB_NPCS, TAB_DATA, TAB_RADIOS, TAB_FLUIDS, TAB_ELECTRIC, TAB_TORQUE, TAB_CLASSES, TAB_CALLS, TAB_PLAYER, TAB_PERF, TAB_OVERLAY, TAB_FILES, TAB_MODS };
 
 static ImVec4 cAccent(0.43f, 0.69f, 1.0f, 1);  // follows the settings
 static ImFont *gMono = nullptr, *gHead = nullptr, *gSmall = nullptr;
@@ -313,6 +313,7 @@ static void Stat(const char* label, const std::string& val, float w) {
     ImGui::Dummy(sz);
 }
 static void CrewTable(const Vehicle& v);
+#include "radarui.h"
 static void VehicleOverview(const Vehicle& v) {
     const float gap = ImGui::GetStyle().ItemSpacing.x, w = (ImGui::GetContentRegionAvail().x - gap * 6) / 7;
     int nodes = 0; for (auto& s : v.slots) nodes += s.exists;
@@ -347,6 +348,7 @@ static void VehicleOverview(const Vehicle& v) {
         ImGui::EndTable();
     }
     CrewTable(v);
+    RadarOverview(v);
     ImGui::Dummy(ImVec2(0, 6));
     ImGui::SeparatorText("What it is made of");
     std::map<std::string, std::array<double, 2>> cnt;
@@ -537,6 +539,7 @@ static void Map2DOr3D() {
     for (int a = 0; a < 3; ++a) { if (ImGui::RadioButton(n[a], !S.map3d && S.mapAxis == a)) { S.map3d = false; S.mapAxis = a; S.mapZoom = 0; } ImGui::SameLine(); }
     if (ImGui::RadioButton("3D", S.map3d)) S.map3d = true;
 }
+static void BuildFrom(const Vehicle& v); static bool BuildOpen(); static void BuildShow();
 #include "mapui.h"
 static void TabMap(const Vehicle& v) {
     if (S.map3d) { TabMap3D(v); return; }
@@ -1234,6 +1237,7 @@ static void Inspector(const Vehicle& v) {
             ImGui::PopID();
         }
     }
+    if (c->cls == "radar") { ReadRadars(); ImGui::SeparatorText("Targets on its composite"); if (!RadarTable(v, false, c->addr)) ImGui::TextColored(cDim, "none right now"); }
     if (S.B) {
         ImGui::SeparatorText("Internal state"); Tip("What this block remembers from tick to tick. Changes last until the game sets the value again, so tick Keep if it goes back.");
         StateTable(c->addr, c->title(), 0);
@@ -1249,6 +1253,15 @@ static void Inspector(const Vehicle& v) {
 #include "netsui.h"
 #include "playerui.h"
 #include "perfui.h"
+#include "filesui.h"
+#include "guestui.h"
+#include "buildui.h"
+#include "formulas.h"
+#include "mcfileui.h"
+#include "openui.h"
+#include "modsui.h"
+static bool BuildOpen() { return BU.open; }
+static void BuildShow() { BU.show = true; gMap3.forget(); MU.shown.clear(); }
 
 #include "shell.h"
 static bool SidePanelOn() { return PF.inspector; }  // the Memory page always has something to show there
@@ -1260,8 +1273,12 @@ static void Frame() {
         S.snap = W.snap; S.live = W.live; S.proc = W.proc; S.B = W.builder; S.status = W.status; S.error = W.error;
     }
     PullWorld();
+    SwitchTick();
     MemHold();
     OverlayTick();
+    PlacesTick();
+    if (!MU.art.lib) MU.art.lib = &gLib;
+    if (!gDropped.empty()) { const std::string p = gDropped[0]; gDropped.clear(); OpenAny(p); }
     CodeTick();
     CodeGo();
     TraceTick();
@@ -1288,16 +1305,19 @@ static void Frame() {
     const bool nets = gPage >= TAB_FLUIDS && gPage <= TAB_TORQUE;
     W.wantNets = nets;
     bool chosen = gPage == TAB_MEMORY; if (v && S.selComp) for (auto& c : v->comps) chosen |= c.addr == S.selComp;
-    const bool inspector = pg.inspector && PF.inspector && chosen;
+    const bool file = gPage == TAB_MAP && BU.show && BU.open;
+    const bool inspector = pg.inspector && PF.inspector && chosen && !file;
     const float right = inspector ? fs * 20 + ImGui::GetStyle().ItemSpacing.x : 0;
     ImGui::BeginChild("mid", ImVec2(ImGui::GetContentRegionAvail().x - right, 0));
-    if (((gPage > TAB_OVERVIEW && gPage <= TAB_PROBLEMS) || nets) && !v) { ImGui::Dummy(ImVec2(0, fs)); ImGui::PushTextWrapPos(fs * 40); ImGui::TextColored(cDim, "%s", S.snap && S.snap->vehicles.empty() ? W.direct ? S.snap->empty ? "The world has vehicles, but none close enough to be loaded." : "No active vehicles. Spawn one and it will show up here." : "No active vehicles. Spawn one, stay near it, then press F5." : S.status.c_str()); ImGui::PopTextWrapPos(); }
+    if (((gPage > TAB_OVERVIEW && gPage <= TAB_PROBLEMS) || nets) && !v && !file) { ImGui::Dummy(ImVec2(0, fs)); ImGui::PushTextWrapPos(fs * 40); ImGui::TextColored(cDim, "%s", S.snap && S.snap->vehicles.empty() ? W.direct ? S.snap->empty ? "The world has vehicles, but none close enough to be loaded." : "No active vehicles. Spawn one and it will show up here." : "No active vehicles. Spawn one, stay near it, then press F5." : S.status.c_str()); ImGui::PopTextWrapPos(); }
     else switch (gPage) {
         case TAB_OVERVIEW: TabOverview(v.get()); break;
         case TAB_COMPS: TabComps(*v); break;
-        case TAB_NODES: TabNodes(*v); break;
-        case TAB_MC: TabMc(*v); break;
-        case TAB_MAP: TabMap(*v); break;
+        case TAB_NODES: { EditScope copy(ED_COPY); TabNodes(*v); break; }
+        case TAB_MC: { EditScope copy(ED_COPY); TabMc(*v); break; }
+        case TAB_MAP: if (file) BuildTab(); else TabMap(*v); break;
+        case TAB_FILES: TabFiles(); break;
+        case TAB_MODS: TabMods(); break;
         case TAB_PROBLEMS: TabProblems(*v); break;
         case TAB_WATCH: TabWatch(); break;
         case TAB_MEMORY: TabMemory(); break;
@@ -1308,9 +1328,9 @@ static void Frame() {
         case TAB_NPCS: TabNpcs(); break;
         case TAB_DATA: TabData(); break;
         case TAB_RADIOS: TabRadios(); break;
-        case TAB_FLUIDS: TabFluids(*v); break;
-        case TAB_ELECTRIC: TabElectric(*v); break;
-        case TAB_TORQUE: TabTorque(*v); break;
+        case TAB_FLUIDS: { EditScope copy(ED_COPY); TabFluids(*v); break; }
+        case TAB_ELECTRIC: { EditScope copy(ED_COPY); TabElectric(*v); break; }
+        case TAB_TORQUE: { EditScope copy(ED_COPY); TabTorque(*v); break; }
         case TAB_CLASSES: TabClasses(); break;
         case TAB_CALLS: TabCalls(); break;
         case TAB_PLAYER: TabPlayer(); break;
@@ -1322,7 +1342,7 @@ static void Frame() {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1));
         ImGui::BeginChild("insp", ImVec2(0, 0), ImGuiChildFlags_Borders);
         ImGui::PopStyleColor();
-        if (gPage == TAB_MEMORY && MemSide()) {} else if (v) Inspector(*v); else ImGui::TextColored(cDim, "No block selected");
+        if (gPage == TAB_MEMORY && MemSide()) {} else if (v) { EditScope copy(ED_COPY); Inspector(*v); } else ImGui::TextColored(cDim, "No block selected");
         ImGui::EndChild();
     }
     ImGui::EndChild();
@@ -1350,6 +1370,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (ImGui_ImplWin32_WndProcHandler(h, m, w, l)) return 1;
     if (m == WM_SIZE && w != SIZE_MINIMIZED) { gRW = LOWORD(l); gRH = HIWORD(l); return 0; }
     if (m == WM_GETMINMAXINFO) { ((MINMAXINFO*)l)->ptMinTrackSize = {1000, 600}; return 0; }
+    if (m == WM_DROPFILES) { HDROP d = (HDROP)w; for (UINT i = 0, n = DragQueryFileW(d, 0xFFFFFFFF, nullptr, 0); i < n; ++i) { wchar_t p[4096]; if (DragQueryFileW(d, i, p, 4096)) gDropped.push_back(Narrow(p)); } DragFinish(d); return 0; }
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, w, l);
 }
@@ -1362,6 +1383,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         else if (!wcscmp(argv[i], L"--inject")) inject = i + 1 < argc && argv[i + 1][0] != L'-' ? argv[++i] : OverlayPath();
         else if (!wcscmp(argv[i], L"--pid") && i + 1 < argc) pid = _wtoi(argv[++i]);
         else if (!wcscmp(argv[i], L"--tab") && i + 1 < argc) startTab = _wtoi(argv[++i]);
+        else if (!wcscmp(argv[i], L"--game") && i + 1 < argc) gGameKnown = Narrow(argv[++i]);
+        else if (!wcscmp(argv[i], L"--open") && i + 1 < argc) gDropped.push_back(Narrow(argv[++i]));
         else if (!wcscmp(argv[i], L"--page") && i + 1 < argc) S.dataPage = _wtoi(argv[++i]);
     }
     if (!dump.empty()) return RunDump(dump, pid);
@@ -1386,7 +1409,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, want, 2, D3D11_SDK_VERSION, &sd, &gSwap, &gDev, &fl, &gCtx);
     if (FAILED(hr)) hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, want, 2, D3D11_SDK_VERSION, &sd, &gSwap, &gDev, &fl, &gCtx);
     if (FAILED(hr)) { MessageBoxW(nullptr, L"Direct3D 11 could not be started.", L"SWQoL + Memory Live Editor", MB_ICONERROR); return 1; }
-    MakeRtv();
+    MakeRtv(); gWindow = hwnd; DragAcceptFiles(hwnd, TRUE);
     ShowWindow(hwnd, SW_SHOWDEFAULT); UpdateWindow(hwnd);
 
     ImGui::CreateContext();
@@ -1423,7 +1446,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     H.stop();
     gArt.stop();
     FW.stop(); OL.close();
-    MapStop();
+    MapStop(); gLib.stop(); if (FU.net.joinable()) FU.net.join(); gSpawn.close(); MO.view.release();
     gMap3.release();
     ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
     return 0;

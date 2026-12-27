@@ -95,7 +95,7 @@ static void RadioDetails(const World& w, const WRadio& r, const Ref& y) {
         ImGui::EndTable();
     }
     if (ME.on && S.proc) {
-        ImGui::SeparatorText("Change"); ImGui::BeginDisabled(!MemBlocked().empty()); const float fs = ImGui::GetFontSize();
+        EditScope scope(r.comp ? ED_COPY : ED_SHARED); ImGui::SeparatorText("Change"); ImGui::BeginDisabled(!MemBlocked().empty()); const float fs = ImGui::GetFontSize();
         if (ImGui::BeginTable("rc", 2, ImGuiTableFlags_SizingFixedFit)) {
             auto row = [&](const char* n, const char* tip = nullptr) { ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextColored(cDim, "%s", n); if (tip) Tip("%s", tip); ImGui::TableNextColumn(); };
             if (c) for (int side = 0; side < 2; ++side) for (int i = c->slot0; i < c->slot0 + c->slotN; ++i) { auto& q = v->slots[i]; if (!q.exists || q.output != (side == 1) || q.kind > K_COMPOSITE) continue; ImGui::PushID(i); row(q.label.c_str(), side ? "An output of this radio. What you set goes to everything wired to it, no matter what is received." : "An input of this radio. What you set replaces what is wired to it."); SlotEdit(q, S.B ? S.B->slotValue(q) : Val()); ImGui::PopID(); }
@@ -157,7 +157,7 @@ static void TabRadios() {
     ImGui::SameLine(); if (ImGui::Button("Save CSV")) SaveFile("radios-" + Stamp() + ".csv", RadiosCsv(w));
     Tip("Every radio with all 32 numbers and 32 on/off channels it sends and receives.");
     ImGui::SameLine(); YouPicker(w, y);
-    MemBar(false); if (AnyHeld()) { ImGui::SameLine(); LetGoButton(); }
+    { EditScope copy(ED_COPY); MemBar(false); } if (AnyHeld()) { ImGui::SameLine(); LetGoButton(); }
     ImGui::TextColored(cDim, "%d radios: %d transmitting, %d receiving, %d listening without a signal, %d without power%s", (int)w.radios.size(), cnt[RS_SEND] + cnt[RS_BOTH], cnt[RS_HEAR], cnt[RS_WAIT], cnt[RS_OFF], w.joined ? ". On somebody else's server only your own radios are listed" : "");
 
     std::vector<const WRadio*> list;

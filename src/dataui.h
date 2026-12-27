@@ -4,7 +4,7 @@
 // A game setting as a checkbox, anywhere.
 static void SettingBox(const World& w, const char* label, u32 off, const char* tip, bool invert = false) {
     if (!w.settings || !S.proc) return;
-    bool on = (S.proc->rd<u8>(w.settings + off) != 0) != invert;
+    bool on = (S.proc->rd<u8>(w.settings + off) != 0) != invert; EditScope menu(ED_MENU);
     ImGui::BeginDisabled(!MemBlocked().empty());
     if (ImGui::Checkbox(label, &on)) MemSetT<u8>(w.settings + off, MT_U8, on != invert, std::string("setting ") + label, 0);
     ImGui::EndDisabled(); Tip("%s", tip);
@@ -183,11 +183,11 @@ static void DataClock() {
     double tps = Tps();
     if (S.proc) {
         const Proc& P = *S.proc; const float fs = ImGui::GetFontSize(); const u64 td = w.scene + WL::S_DAYTICK, dd = w.scene + WL::S_DAYS; const double full = std::max(1, w.dayLen) * 3600.0;
-        ImGui::BeginDisabled(!MemBlocked().empty());
+        EditScope menu(ED_MENU); const bool guest = W.guest > 0; ImGui::BeginDisabled(!MemBlocked().empty());
         float h = float(P.rd<u32>(td) / full * 24); ImGui::SetNextItemWidth(fs * 16);
         if (ImGui::SliderFloat("Time of day", &h, 0, 24, Fmt("%02d:%02d", (int)h % 24, (int)(h * 60) % 60).c_str(), ImGuiSliderFlags_NoRoundToFormat)) MemSetT(td, MT_U32, (u32)(std::min(h, 23.999f) / 24 * full), "time of day", w.scene, 0, MemHeld(td) != nullptr);
-        ImGui::SameLine(); { bool k = MemHeld(td) != nullptr; if (ImGui::Checkbox("Stop the clock", &k)) { if (auto* e = MemHeld(td)) e->hold = false; else MemSetT(td, MT_U32, P.rd<u32>(td), "time of day", w.scene, 0, true); } } Tip("Keeps the time of day where it is.");
-        ImGui::SameLine(0, fs); int days = (int)P.rd<u32>(dd); ImGui::SetNextItemWidth(fs * 4); if (TypeInt("Day", days)) MemSetT(dd, MT_I32, std::max(0, days), "day", w.scene);
+        ImGui::SameLine(); if (guest) SettingBox(w, "Stop the clock", 0x40, "The game's override_time setting. The server keeps the time where it is."); else { bool k = MemHeld(td) != nullptr; if (ImGui::Checkbox("Stop the clock", &k)) { if (auto* e = MemHeld(td)) e->hold = false; else MemSetT(td, MT_U32, P.rd<u32>(td), "time of day", w.scene, 0, true); } Tip("Keeps the time of day where it is."); }
+        ImGui::EndDisabled(); ImGui::BeginDisabled(guest || !MemBlocked().empty()); ImGui::SameLine(0, fs); int days = (int)P.rd<u32>(dd); ImGui::SetNextItemWidth(fs * 4); if (TypeInt("Day", days)) MemSetT(dd, MT_I32, std::max(0, days), "day", w.scene);
         ImGui::EndDisabled();
     }
     if (KVBegin("clk", 0.3f)) {
@@ -243,7 +243,7 @@ static void DataWeather() {
     if (w.settings && S.proc) {
         const Proc& P = *S.proc; const u64 a = w.scene + WL::S_WEATHER; const float fs = ImGui::GetFontSize();
         ImGui::SeparatorText("Set the weather"); SettingBox(w, "Fixed rain, fog and wind strength", 0x3F, "The game's override_weather setting. Storms no longer count while it is on."); ImGui::SameLine(0, fs); SettingBox(w, "Fixed wind direction", 0x41, "The game's override_wind setting.");
-        ImGui::BeginDisabled(!MemBlocked().empty());
+        EditScope menu(ED_MENU); ImGui::BeginDisabled(!MemBlocked().empty());
         struct { const char* n; u32 off; } f[] = {{"Rain", 0x98}, {"Fog", 0x90}, {"Wind", 0xA0}};
         for (int i = 0; i < 3; ++i) { if (i) ImGui::SameLine(0, fs); float x = P.rd<float>(a + f[i].off + 4); ImGui::SetNextItemWidth(fs * 8); if (ImGui::SliderFloat(f[i].n, &x, 0, 1, "%.2f")) { float v[2] = {x, x}; MemSet(a + f[i].off, MT_BYTES, v, 8, std::string("weather ") + f[i].n, w.scene); } }  // what it is now, then what it slowly moves to
         ImGui::SameLine(0, fs); float d = P.rd<float>(a + 0xA8), to = fmodf(720 - d * 57.29578f, 360); ImGui::SetNextItemWidth(fs * 8); if (ImGui::SliderFloat("Blows to", &to, 0, 360, "%.0f°")) MemSetT(a + 0xA8, MT_F32, fmodf(720 - to, 360) / 57.29578f, "wind direction", w.scene); Tip("Compass direction the wind blows towards.");
@@ -333,7 +333,7 @@ static void DataRules() {
         {"Time and space", "Voxel", "0.25 m", "One block. Four blocks are a metre."},
         {"Time and space", "Map tile", "1000 x 1000 m", "Centred on whole kilometres: tile (2, -1) covers x 1500 to 2500, z -1500 to -500."},
         {"Time and space", "Axes", "x east, y up, z north", "Compass sensor: 0 north, -0.25 east, 0.25 west, in turns."},
-        {"Time and space", "Loading distance", "around players", "Most things far from every player are only stored: no physics, logic or AI until somebody comes near."},
+        {"Time and space", "Loading distance", "1900 m in, 2100 m out", "From the nearest player. Beyond that a vehicle or object is only stored: no physics, logic or AI. The overlay can raise it in your own world."},
         {"Vehicles", "Gravity", "10 m/s²", "Force on a body is its mass x 10. The gravity constant on the Physics constants page."},
         {"Vehicles", "Joints", "mass ratio 40 at most", "Bodies joined by hinges, pivots or tracks act as if the lighter one weighs at least 1/40 of the heavier one."},
         {"Air", "Air density", "(1 - height x 0.0000224138) ^ 5.3595", "1.0 at sea level, 0.89 at 1 km, 0.55 at 4.7 km, 0.005 at 28 km. Scales lift, drag and wind."},
@@ -375,13 +375,14 @@ static void DataSettings() {
     const float fs = ImGui::GetFontSize(); const Proc& P = *S.proc; static char find[48] = "";
     ImGui::SetNextItemWidth(fs * 14); ImGui::InputTextWithHint("##sf", "Find", find, sizeof find); ImGui::SameLine();
     ImGui::TextColored(cDim, "Named as in server.setGameSetting. They act at once and are saved with the world.");
-    ImGui::BeginDisabled(!MemBlocked().empty());
+    EditScope menu(ED_MENU); const bool guest = W.guest > 0; ImGui::BeginDisabled(guest || !MemBlocked().empty());
     if (ImGui::BeginTable("len", 8, ImGuiTableFlags_SizingFixedFit)) {
         auto num = [&](const char* n, u64 at, const char* unit, int lo) { int v = P.rd<int>(at); ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(n); ImGui::TableNextColumn(); ImGui::PushID(n); ImGui::SetNextItemWidth(fs * 5); if (TypeInt("##v", v)) MemSetT(at, MT_I32, std::max(lo, v), n, 0); ImGui::PopID(); if (*unit) { ImGui::SameLine(0, 4); ImGui::TextColored(cDim, "%s", unit); } };
         num("day_length", w.settings, "min", 1); num("night_length", w.settings + 4, "min", 1);
         if (w.moneyAt) { num("money", w.moneyAt, "", 0); num("research points", w.researchAt, "", 0); }
         ImGui::EndTable();
     }
+    ImGui::EndDisabled(); ImGui::BeginDisabled(!MemBlocked().empty());
     if (ImGui::BeginTable("set", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) {
         std::vector<const SettingDef*> l; for (auto& k : kSettings) if (Match(k.name, find)) l.push_back(&k);
         std::sort(l.begin(), l.end(), [](auto* a, auto* b) { return strcmp(a->name, b->name) < 0; });
@@ -389,7 +390,7 @@ static void DataSettings() {
         for (size_t i = 0; i < h; ++i) for (size_t k : {i, i + h, i + h * 2}) {
             ImGui::TableNextColumn(); if (k >= l.size()) continue;
             const u64 at = w.settings + l[k]->off; bool on = P.rd<u8>(at) != 0; ImGui::PushStyleColor(ImGuiCol_Text, on ? cGood : cDim);
-            if (ImGui::Checkbox(l[k]->name, &on)) MemSetT<u8>(at, MT_U8, on, std::string("setting ") + l[k]->name, 0);
+            const bool stays = guest && !Post::sendsSetting(l[k]->off); ImGui::BeginDisabled(stays); if (ImGui::Checkbox(l[k]->name, &on)) MemSetT<u8>(at, MT_U8, on, std::string("setting ") + l[k]->name, 0); ImGui::EndDisabled(); if (stays) Tip("The game has no way to change this one from a guest.");
             ImGui::PopStyleColor();
         }
         ImGui::EndTable();
@@ -548,20 +549,21 @@ static void DataAddresses() {
     row("Oil, +0xBB2F8", s + WL::S_OIL, "List of oil deposits.");
     row("Volcanoes, +0xBB5B8", s + WL::S_VOLCANOS, "0x100 bytes each, position +0x8.");
     row("Zones, +0xBB7C0", s + WL::S_ZONES, "List of addon zones: name +0x58, tags +0x68, transform +0x98, type +0x118, corners +0x120 and +0x138, radius +0x150.");
-    row("Session", w.data, "c_application_data: players +0x410, this player +0x470.");
+    row("Session", w.data, "c_application_data: players +0x410, this player +0x470. On somebody else's server the players are at +0x458.");
     row("Settings", w.settings, "All game settings as single bytes, day length +0x0, night length +0x4.");
     row("Gun table", gTables ? gTables->guns : 0, "One 0x34 byte row per weapon size: shell type +0x4, reload ticks +0x10, spin-up +0x18, mass per round +0x20, muzzle speed +0x24.");
     row("Shell table", gTables ? gTables->shots : 0, "One 0x34 byte row per shell type: lifetime +0x4, speed kept per tick +0xC, rocket thrust +0x30.");
     ImGui::EndTable();
 }
+static void DataFormulas(); static void DataPower();   // formulas.h
 static void TabData() {
     W.wantWorld = true;
     static int page = 0;
-    static const struct { const char* n; void (*f)(); } p[] = {{"Clock and load", DataClock}, {"Weather", DataWeather}, {"Vehicle physics", DataVehicle}, {"Ballistics", DataBallistics}, {"Settings", DataSettings}, {"Physics constants", DataPhysics}, {"Weapons", DataWeapons}, {"Game rules", DataRules}, {"Values in files", DataConstants}, {"Addresses", DataAddresses}};
-    if (S.dataPage >= 0) { page = std::min(S.dataPage, 9); S.dataPage = -1; }
-    MemBar(false);
+    static const struct { const char* n; void (*f)(); } p[] = {{"Clock and load", DataClock}, {"Weather", DataWeather}, {"Vehicle physics", DataVehicle}, {"Ballistics", DataBallistics}, {"Settings", DataSettings}, {"Physics constants", DataPhysics}, {"Weapons", DataWeapons}, {"Game rules", DataRules}, {"Values in files", DataConstants}, {"Addresses", DataAddresses}, {"Formulas", DataFormulas}, {"Electric use", DataPower}};
+    if (S.dataPage >= 0) { page = std::min(S.dataPage, 11); S.dataPage = -1; }
+    { EditScope menu(page == 0 || page == 1 || page == 4 ? ED_MENU : ED_SHARED); MemBar(false); }
     ImGui::BeginChild("dl", ImVec2(ImGui::GetFontSize() * 9, 0));
-    for (int i = 0; i < 10; ++i) if (ImGui::Selectable(p[i].n, page == i)) page = i;
+    for (int i : {0, 1, 2, 3, 10, 11, 7, 4, 5, 6, 8, 9}) if (ImGui::Selectable(p[i].n, page == i)) page = i;
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("dp", ImVec2(0, 0), ImGuiChildFlags_Borders);

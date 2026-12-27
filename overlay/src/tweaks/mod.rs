@@ -143,6 +143,10 @@ impl TweakWrapper {
             }
             // In the order of the list.
             for key in keys {
+                if let Some(title) = key.strip_prefix("# ") {
+                    crate::menu::heading(ui, title);
+                    continue;
+                }
                 for setting in self.settings.iter_mut().filter(|setting| setting.key() == Some(key)) {
                     setting.render(ui)?;
                     drawn = true;

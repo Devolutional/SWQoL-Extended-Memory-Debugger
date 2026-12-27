@@ -6,6 +6,10 @@
 #include <cstdarg>
 #include <functional>
 
+inline std::string Fmt(const char* f, ...) {
+    char b[1024]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); return b;
+}
+
 // ---------------------------------------------------------------- memory layout (Stormworks v1.15.33)
 // Verified against live objects and identical in stormworks64.exe and server64.exe.
 // The first four are re-detected automatically if a game update moves them.
@@ -63,13 +67,17 @@ inline bool BadF(float f) { return std::isnan(f) || std::isinf(f); }
 
 struct V3i { int x = 0, y = 0, z = 0; };
 
+struct BlockShape;
 struct Def {
     u64 addr = 0;
     std::string key, name, desc;
     float mass = 0;
     int type = 0;
     std::vector<V3i> voxels;
+    std::shared_ptr<const BlockShape> shape;   // only for vehicles read from a file: what its definition says
+    int mirror = 0;                            // one bit per flipped axis
 };
+struct FilePaint { u32 color[3]; std::vector<u32> faces; u32 blades = 4; };
 struct NodeDesc { std::string label, desc; V3i pos; int mode = 0, type = 0; };
 
 struct Slot {
@@ -93,6 +101,7 @@ struct Comp {
     std::shared_ptr<const Def> def;
     int slot0 = 0, slotN = 0;
     int mc = -1;
+    std::shared_ptr<const FilePaint> paint;    // only for vehicles read from a file
     V3i world(V3i p) const {
         return {pos.x + rot[0] * p.x + rot[3] * p.y + rot[6] * p.z,
                 pos.y + rot[1] * p.x + rot[4] * p.y + rot[7] * p.z,
@@ -677,9 +686,6 @@ private:
 // ---------------------------------------------------------------- automatic problem finder
 struct Problem { int severity; std::string what; int comp, slot, mc, elem; };  // severity 2 error, 1 warning, 0 info
 
-inline std::string Fmt(const char* f, ...) {
-    char b[1024]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); return b;
-}
 
 inline std::vector<Problem> FindProblems(const Vehicle& v, const std::function<Val(const Slot&)>& sv, const std::function<Val(const McPin&)>& pv) {
     std::vector<Problem> out;
