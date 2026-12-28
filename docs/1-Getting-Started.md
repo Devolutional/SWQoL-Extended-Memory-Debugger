@@ -20,7 +20,14 @@ The overlay loads by itself: right away if the game is running, otherwise once t
 
 ## Updating
 
-Extract the new zip next to the old folder and start its `Install.exe`. Settings are kept: the ones of an installed version stay, and otherwise they are taken from an older folder next to the new one, also from SWMemDebugger. The compilers of an older folder are used again too.
+**By itself:** tick **Update by itself from GitHub** in `Install.exe`, or in the Live Editor under **Settings** (bottom left). It is off until you do.
+
+* At every start it looks for a newer release on [GitHub](https://github.com/Devolutional/SWQoL-Extended-Memory-Debugger/releases), downloads it, checks it against GitHub's checksum and puts it in place. Then click **Restart** at the bottom of the window. Restart the game too, for the new overlay.
+* `Install.exe` with the option on installs the newest release right away. *Build and install* always uses the source code in its own folder.
+* **Look for an update** in the settings does it once, without switching anything on.
+* Off means off: the program never asks GitHub for anything. Your settings and vehicles are not sent anywhere either way.
+
+**By hand:** Extract the new zip next to the old folder and start its `Install.exe`. Settings are kept: the ones of an installed version stay, and otherwise they are taken from an older folder next to the new one, also from SWMemDebugger. The compilers of an older folder are used again too.
 
 Restart the game afterwards, so that it loads the new overlay.
 

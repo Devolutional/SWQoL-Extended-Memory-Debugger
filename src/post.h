@@ -53,7 +53,7 @@ private:
         if (pid == P.pid) return make && queue;
         pid = P.pid; make = queue = 0; tables.clear();
         for (auto& v : P.vt) if (!v.second.cls.compare(0, 27, "c_client_to_server_request_")) tables[v.second.cls.substr(27)] = v.first;
-        std::vector<u8> m(P.imgSize); P.readLoose(P.base, m.data(), m.size());
+        const std::vector<u8> m = P.image();
         u64 a[2], b[2]; if (!sender(P, m, "sync_character_health", 0x39, a[0], b[0]) || !sender(P, m, "sync_item_slot", 0x4C, a[1], b[1]) || a[0] != a[1] || b[0] != b[1]) return false;
         make = a[0]; queue = b[0]; return true;
     }

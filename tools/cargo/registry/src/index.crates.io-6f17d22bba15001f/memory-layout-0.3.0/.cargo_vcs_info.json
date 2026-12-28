@@ -1,6 +1,0 @@
-{
-  "git": {
-    "sha1": "48e3cc317dbba7dfb8cab982e5d0bba72eefb912"
-  },
-  "path_in_vcs": "crates/memory-layout"
-}

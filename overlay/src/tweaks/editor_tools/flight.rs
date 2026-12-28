@@ -79,6 +79,7 @@ pub struct Geometry {
     pub openings: Vec<(Point, i32)>,
     /// Cells that a pipe passes through, and its open sides: -x, -y, -z, +x, +y, +z.
     pub open: Vec<(Point, u32)>,
+    pub plumbing: super::pipes::Plumbing,
 }
 
 #[derive(Clone, PartialEq)]
@@ -119,6 +120,7 @@ pub struct Hull {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Weight {
+    pub body: usize,
     pub mass: f64,
     /// Metres, vehicle space.
     pub position: [f64; 3],
@@ -135,6 +137,7 @@ pub struct Flight {
     pub open_tanks: usize,
     /// What pushes water away, by height in voxels: x, first and last z, and the mass that carries.
     pub layers: BTreeMap<i32, Vec<([i32; 3], f64)>>,
+    pub pipes: Vec<super::pipes::Run>,
 }
 
 fn add(a: Point, b: Point) -> Point {
@@ -650,13 +653,13 @@ fn drained(input: &Input, parts: &[Part]) -> HashMap<usize, f64> {
 }
 
 pub fn analyse(input: &Input) -> Flight {
-    let mut flight = Flight::default();
+    let mut flight = Flight { pipes: super::pipes::trace(input), ..Flight::default() };
     // The physics engine keeps joined bodies within a mass ratio of 40: it moves mass from the
     // heavy ones to the light ones, and corrects gravity so that each still weighs the same.
     let dry: f64 = input.bodies.iter().map(|(mass, _)| *mass).sum();
     let heaviest = input.bodies.iter().map(|(mass, _)| *mass).fold(0., f64::max);
     let raised: f64 = input.bodies.iter().map(|(mass, _)| mass.max(heaviest / 40.)).sum();
-    for (own, parts) in &input.bodies {
+    for (body_index, (own, parts)) in input.bodies.iter().enumerate() {
         let mass = own.max(heaviest / 40.) * if raised > 0. { dry / raised } else { 1. };
         // Fluids are pulled down by the same corrected gravity.
         let gravity = if mass > 0. { own / mass } else { 1. };
@@ -721,7 +724,7 @@ pub fn analyse(input: &Input) -> Flight {
                     };
                     flight.tanks += 1;
                     // It pushes on the block's origin, not on the middle of the tank.
-                    flight.fluids.push(Weight { mass: units * gravity, position: metres(part.position) });
+                    flight.fluids.push(Weight { body: body_index, mass: units * gravity, position: metres(part.position) });
                 },
                 Fluid::Spawner => {
                     let look = apply(&part.matrix, [0, geometry.mirror[1], 0]);
@@ -743,7 +746,7 @@ pub fn analyse(input: &Input) -> Flight {
                     let units = FILL * space * fill;
                     let units = if is_gas(kind) { (units - space / ATMOSPHERES).max(0.) } else { units };
                     flight.tanks += 1;
-                    flight.fluids.push(Weight { mass: units * custom, position });
+                    flight.fluids.push(Weight { body: body_index, mass: units * custom, position });
                 },
             }
         }
@@ -887,12 +890,21 @@ impl Flight {
     }
 
     pub fn lift(&self, conditions: Conditions) -> Option<Lift> {
+        Self::lift_of(&self.hulls, conditions)
+    }
+
+    /// The lift on one body alone.
+    pub fn lift_on(&self, body: usize, conditions: Conditions) -> Option<Lift> {
+        Self::lift_of(self.hulls.get(body..=body)?, conditions)
+    }
+
+    fn lift_of(hulls: &[Hull], conditions: Conditions) -> Option<Lift> {
         let Conditions { forward, speed, pitch } = conditions;
         let (sin, cos) = pitch.to_radians().sin_cos();
         let velocity = std::array::from_fn(|i| speed * (cos * forward[i] - if i == 1 { sin } else { 0. }));
         let up: [f64; 3] = std::array::from_fn(|i| sin * forward[i] + if i == 1 { cos } else { 0. });
         let (mut force, mut from_wings, mut gross, mut moment) = (0., 0., 0., [0.; 3]);
-        for hull in &self.hulls {
+        for hull in hulls {
             let (forces, wings) = hull.forces(velocity, up);
             for (index, (push, at)) in forces.into_iter().enumerate() {
                 let raised = dot(push, up);

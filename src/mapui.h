@@ -10,7 +10,7 @@ static struct MapUi {
     int cubes = 0, unknown = 0, missing = 0; bool full = false;
     // flight
     Flight fl; double flAt = 0; u64 flOf = 0;
-    bool set = false, tint = true, hullArrows = true, wingArrows = true, thrust = true, points = true;
+    bool set = false, tint = true, hullArrows = true, wingArrows = true, thrust = true, points = true, bodies = false;
     float speed = 60, nose = 3, slip = 0;
 } MU;
 
@@ -101,6 +101,34 @@ static FlyNow FlyWork() {
     return n;
 }
 
+// Weight and lift of one body: the main one, or what a pivot, hinge or track carries. Places in blocks, like the voxels.
+struct BodySum { float dry = 0, wet = 0, lift = 0; V3 dryAt, wetAt, liftAt; bool hasLift = false; };
+static std::string BodyLabel(int i) { return i ? Fmt("Sub %d", i) : "Main"; }
+static std::vector<BodySum> BodySums(const Vehicle& v, const FlyNow& n) {
+    std::vector<BodySum> r(v.bodies.size());
+    for (auto& c : v.comps) if (c.def && c.body >= 0 && c.body < (int)r.size()) {
+        const auto cells = Footprint(c, v.mcs); V3 at; for (auto& q : cells) { const V3i w = c.world(q); at = at + V3{(float)w.x, (float)w.y, (float)w.z}; } if (cells.empty()) at = {(float)c.pos.x, (float)c.pos.y, (float)c.pos.z}; else at = at * (1.f / cells.size());
+        const float m = CompMass(c, v.mcs); r[c.body].dry += m; r[c.body].dryAt = r[c.body].dryAt + at * m;
+    }
+    for (auto& b : r) { b.wet = b.dry; b.wetAt = b.dryAt; }
+    auto add = [&](int b, V3 at, float m) { if (b >= 0 && b < (int)r.size() && m > 0 && std::isfinite(m)) { r[b].wet += m; r[b].wetAt = r[b].wetAt + at * m; } };
+    // The game moves mass between joined bodies and corrects gravity for it, which the fluids get too.
+    auto physics = [&](int b) { for (auto& h : MU.fl.hulls) if (h.body == b && h.mass > 0) return h.mass; return std::max(1.f, r[b].dry); };
+    if (const Nets* q = S.live.veh.get() == &v ? S.live.nets.get() : nullptr) {
+        for (auto& t : q->tanks) if (t.box.ok() && t.comp >= 0 && t.comp < (int)v.comps.size()) { auto& c = v.comps[t.comp]; if (c.body < (int)r.size()) add(c.body, {(float)c.pos.x, (float)c.pos.y, (float)c.pos.z}, t.box.total / 10 * r[c.body].dry / physics(c.body)); }
+        for (auto& t : q->rooms) if (t.box.ok() && t.body >= 0 && t.body < (int)r.size()) {
+            float wet = 0, gas = 0; for (int i = 0; i < 13; ++i) (IsGas(i) ? gas : wet) += t.box.amount[i] / 10; gas = std::max(0.f, gas - t.box.cap / 600);
+            const float m = physics(t.body), heavy = Flight::clamp((m - 2000) / 23000, 0, 1);
+            add(t.body, V3{float(t.lo.x + t.hi.x), float(t.lo.y + t.hi.y), float(t.lo.z + t.hi.z)} * .5f, (wet + gas) * 2 / (1 + heavy) * r[t.body].dry / m);
+        }
+    }
+    for (int b = 0; b < (int)r.size(); ++b) {
+        if (r[b].dry > 0) r[b].dryAt = r[b].dryAt * (1 / r[b].dry); if (r[b].wet > 0) r[b].wetAt = r[b].wetAt * (1 / r[b].wet);
+        std::vector<Flight::Load> own; for (auto& l : n.loads) if (l.body == b) own.push_back(l); const auto t = MU.fl.sum(own, n.air); r[b].lift = t.lift; r[b].hasLift = t.hasCenter; r[b].liftAt = t.center * 4;
+    }
+    return r;
+}
+
 // "up and front", for a kind of hull face
 static std::string FaceWords(int face) {
     static const char* const w[3][2] = {{"right", "left"}, {"up", "down"}, {"front", "back"}}; std::string r;
@@ -121,6 +149,7 @@ static void FlightPanel(const Vehicle& v, const FlyNow& n) {
     box("Tint blocks by what the air does", &MU.tint, kLift);
     if (MU.tint) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 9); for (auto& l : {std::pair<const char*, ImU32>{"lifts", kLift}, {"presses down", kDown}, {"brakes", kDrag}}) { ImGui::PushStyleColor(ImGuiCol_Text, l.second); ImGui::TextUnformatted(l.first); ImGui::PopStyleColor(); ImGui::SameLine(0, fs * .8f); } ImGui::NewLine(); }
     box("Force on the hull", &MU.hullArrows, kLift); box("Wings and fins", &MU.wingArrows, kFin); box("Propulsion", &MU.thrust, kPush); box("Balance points", &MU.points, IM_COL32(250, 215, 70, 255));
+    box("Each sub-body", &MU.bodies, IM_COL32(255, 170, 90, 255)); Tip("Center of mass and lift, dry and wet weight of every sub-body on its own. Dry: the blocks. Wet: with the fluids in its tanks right now.");
 
     const float weight = f.mass * 10;
     if (FlyTable("lift", "Lift")) {
@@ -154,6 +183,12 @@ static void FlightPanel(const Vehicle& v, const FlyNow& n) {
         FlyRow("Center of thrust", n.thrust > 1 ? off(n.thrustAt) : "no thrust");
         ImGui::EndTable();
     }
+    if (MU.bodies && FlyTable("bod", v.bodies.size() > 1 ? "Sub-bodies" : "Sub-bodies: none, only the main body")) {
+        const auto all = BodySums(v, n); auto z = [](float x) { return fabsf(x) < .05f ? 0.f : x; }; auto at = [&](V3 p) { return Fmt("%.1f, %.1f, %.1f", z(p.x), z(p.y), z(p.z)); };
+        for (int i = 0; i < (int)all.size(); ++i) { auto& b = all[i]; ImGui::PushID(i);
+            FlyRow(BodyLabel(i).c_str(), Fmt("%.1f dry, %.1f wet", b.dry, b.wet)); FlyRow("  mass, dry", at(b.dryAt)); if (b.wet - b.dry > .05f) FlyRow("  mass, wet", at(b.wetAt)); FlyRow("  lift", b.hasLift ? at(b.liftAt) + ", " + Newtons(b.lift) : "none"); ImGui::PopID(); }
+        ImGui::EndTable();
+    }
     const float deg = 57.29578f; const V3 all = n.a.m + n.p.m;
     auto inertia = [&](V3 axis) { return std::max(1.f, fabsf(axis.x) * f.inertia.x + fabsf(axis.y) * f.inertia.y + fabsf(axis.z) * f.inertia.z); };
     const float ip = inertia(n.side), iy = inertia({0, 1, 0}), ir = inertia(f.forward);
@@ -181,9 +216,6 @@ static void FlightPanel(const Vehicle& v, const FlyNow& n) {
     if (n.thrust > 1 && fabsf(Dot(n.p.m, n.side)) / ip * deg > 2) tips.push_back(Fmt("The propulsion alone turns the nose %s with %.1f kNm.", Dot(n.p.m, n.side) < 0 ? "up" : "down", fabsf(Dot(n.p.m, n.side)) / 1000));
     if (n.thrust > 1 && fabsf(n.p.m.y) / iy * deg > 2) tips.push_back(Fmt("The propulsion alone turns it to the %s with %.1f kNm.", n.p.m.y > 0 ? "right" : "left", fabsf(n.p.m.y) / 1000));
     if (!tips.empty()) { ImGui::Spacing(); ImGui::PushFont(gHead); ImGui::TextUnformatted("What stands out"); ImGui::PopFont(); for (auto& t : tips) { ImGui::Bullet(); ImGui::TextWrapped("%s", t.c_str()); } }
-    ImGui::Spacing(); ImGui::PushStyleColor(ImGuiCol_Text, cDim);
-    ImGui::TextWrapped("Air, propulsion and mass follow the game's own formulas. Fins count in their resting position, the twist a spinning rotor puts on the body is not included, and turning speeds use the weight of the blocks without fluids.");
-    ImGui::PopStyleColor();
 }
 
 static void TabMap3D(const Vehicle& v) {
@@ -224,7 +256,8 @@ static void TabMap3D(const Vehicle& v) {
     ImGui::Checkbox("Paint", &S.map3Paint); ImGui::SameLine();
     ImGui::Checkbox("Wires", &S.map3Wires); ImGui::SameLine();
     ImGui::Checkbox("Flight", &S.mapFlight); ImGui::SameLine();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows which faces lift, where the thrust acts and what turns the vehicle.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows which faces lift, where the thrust acts and what turns the vehicle.\nFins count in their resting position. The twist of a spinning rotor is not included.");
+    ImGui::Checkbox("Pipes", &PU.on); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every pipe run and shaft, through the blocks: what is in it, what turns it, and the logic that controls it."); ImGui::SameLine();
     int sel = -1;
     for (int i = 0; S.selComp && i < (int)v.comps.size(); ++i) if (v.comps[i].addr == S.selComp) sel = i;
     ImGui::BeginDisabled(sel < 0);
@@ -237,9 +270,10 @@ static void TabMap3D(const Vehicle& v) {
     if (fit && gMap3.lo.x <= gMap3.hi.x) FitCam(gMap3.lo, gMap3.hi);
     if (S.mapMeshes) MapShapes(v, changed);
 
-    const bool flight = S.mapFlight && MU.flOf == v.addr;
+    const bool pipes = PU.on; if (pipes) PipesTick(v, false);
+    const bool flight = S.mapFlight && MU.flOf == v.addr && !pipes;
     FlyNow now; if (flight) now = FlyWork();
-    ImVec2 room = ImGui::GetContentRegionAvail(); const float side = flight ? std::min(fs * 25, room.x * .45f) : 0;
+    ImVec2 room = ImGui::GetContentRegionAvail(); const float side = flight || pipes ? std::min(fs * (pipes ? 21 : 25), room.x * .45f) : 0;
     ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(room.x - side, room.y);
     if (sz.x < 50 || sz.y < 50) return;
     ImGui::InvisibleButton("map3", sz, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
@@ -284,6 +318,7 @@ static void TabMap3D(const Vehicle& v) {
             if (e.z > nz) dl->AddCircleFilled(flat(e), hot ? 4.f : 2.f, col);
         }
     std::string over;
+    if (pipes) over = PipesDraw(v, false, p0, p1, hov, line, [&](V3 q, ImVec2& o) { q = cam.view(q); if (q.z < nz) return false; o = flat(q); return true; });
     if (flight) {
         const Flight& f = MU.fl; float top = f.mass;                       // a tenth of the weight, so arrows of a hovering vehicle keep their length
         for (auto& l : now.loads) top = std::max(top, Flight::len(l.f)); for (auto& l : now.pushes) top = std::max(top, Flight::len(l.f));
@@ -310,7 +345,7 @@ static void TabMap3D(const Vehicle& v) {
             if (fabsf(p.force) >= 1) arrow(p.at, p.dir * p.force, kPush, v.comps[p.comp].title() + "\n" + p.note);
             else line(c, c + d * (f.span * .3f), IM_COL32(110, 175, 255, 110), 1.5f);
         }
-        if (MU.points) {
+        if (MU.points || MU.bodies) {
             std::vector<ImVec4> used;
             auto mark = [&](V3 at, ImU32 col, const char* text) {
                 const V3 e = cam.view(at * 4); if (e.z < nz) return;
@@ -319,9 +354,12 @@ static void TabMap3D(const Vehicle& v) {
                 used.push_back(ImVec4(t.x, t.y, t.x + ts.x, t.y + ts.y));
                 dl->AddRectFilled(ImVec2(t.x - 3, t.y - 1), ImVec2(t.x + ts.x + 3, t.y + ts.y + 1), IM_COL32(10, 13, 18, 200), 3); dl->AddText(t, col, text);
             };
-            mark(f.com, IM_COL32(250, 215, 70, 255), "Center of mass");
-            if (now.a.hasCenter) mark(now.a.center, kLift, "Center of lift");
-            if (now.thrust > 1) mark(now.thrustAt, kPush, "Center of thrust");
+            if (MU.points) { mark(f.com, IM_COL32(250, 215, 70, 255), "Center of mass"); if (now.a.hasCenter) mark(now.a.center, kLift, "Center of lift"); if (now.thrust > 1) mark(now.thrustAt, kPush, "Center of thrust"); }
+            if (MU.bodies) { const auto all = BodySums(v, now); for (int i = 0; i < (int)all.size() && i < 60; ++i) if (auto& b = all[i]; b.dry > 0) {
+                const bool wet = b.wet - b.dry > .05f; if (wet) line(b.dryAt, b.wetAt, IM_COL32(110, 180, 255, 255), 1.5f);
+                mark(b.dryAt * .25f, IM_COL32(255, 170, 90, 255), (BodyLabel(i) + Fmt(wet ? ": %.1f dry" : ": %.1f", b.dry)).c_str()); if (wet) mark(b.wetAt * .25f, IM_COL32(110, 180, 255, 255), (BodyLabel(i) + Fmt(": %.1f wet", b.wet)).c_str());
+                if (b.hasLift) mark(b.liftAt * .25f, kLift, (BodyLabel(i) + ": lift " + Newtons(b.lift)).c_str());
+            } }
         }
         const V3 c = f.com * 4; line(c, c + f.forward * (f.span * 2.6f), IM_COL32(255, 255, 255, 90), 1.5f);
     }
@@ -340,7 +378,7 @@ static void TabMap3D(const Vehicle& v) {
             auto& cp = v.comps[c];
             ImGui::SetTooltip("%s\n%s\nvoxel %d, %d, %d", cp.title().c_str(), cp.cls.c_str(), at.x, at.y, at.z);
         }
-        if (c >= 0 && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseDragMaxDistanceSqr[0] < 25) SelectComp(v, c, true);
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseDragMaxDistanceSqr[0] < 25) { if (pipes && PU.over >= 0) PU.pick = PU.pick == PU.over ? -1 : PU.over; else if (pipes && c < 0) PU.pick = -1; else if (c >= 0) SelectComp(v, c, true); }
     }
     auto note = [&, y = p0.y + 8](const std::string& t, ImVec4 c) mutable { dl->AddText(ImVec2(p0.x + 10, y), ImGui::GetColorU32(c), t.c_str()); y += fs + 4; };
     if (S.mapMeshes) {
@@ -348,8 +386,7 @@ static void TabMap3D(const Vehicle& v) {
         else if (MU.unknown) note(Fmt("%d block%s without a model in the game's folder: drawn as cubes", MU.unknown, MU.unknown == 1 ? "" : "s"), cDim);
         if (MU.full) note("Too much for one picture, some blocks are cubes. Pick a single body for all of it.", cWarn);
     }
-    const char* help = "Drag to turn, right-drag to move, wheel to zoom, click to select";
-    dl->AddText(ImVec2(p1.x - ImGui::CalcTextSize(help).x - 10, p1.y - fs - 8), ImGui::GetColorU32(cDim), help);
     dl->PopClipRect();
+    if (pipes) { ImGui::SameLine(0, 0); if (ImGui::BeginChild("pipes", ImVec2(side, sz.y), ImGuiChildFlags_AlwaysUseWindowPadding)) PipesPanel(v, false); ImGui::EndChild(); }
     if (flight) { ImGui::SameLine(0, 0); if (ImGui::BeginChild("fly", ImVec2(side, sz.y), ImGuiChildFlags_AlwaysUseWindowPadding)) FlightPanel(v, now); ImGui::EndChild(); }
 }

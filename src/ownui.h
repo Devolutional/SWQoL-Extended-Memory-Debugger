@@ -66,6 +66,7 @@ static void WorldVehicles() {
                 if (ImGui::MenuItem("Show on map")) ShowOnMap(SEL_VEH, v.addr, v.pos);
                 if (g != OWN_YOU && ImGui::MenuItem("Mark as mine")) { gYou.star.insert(v.id); gYou.notMine.erase(v.id); }
                 if (g == OWN_YOU && ImGui::MenuItem("Not mine")) { gYou.notMine.insert(v.id); gYou.star.erase(v.id); }
+                SaveMenu(v.id, v.title(), v.loaded);
                 if (ImGui::MenuItem("Copy ID")) Copy(std::to_string(v.id));
                 if (ImGui::MenuItem("Show in memory")) OpenMemory(v.addr);
                 ImGui::EndPopup();

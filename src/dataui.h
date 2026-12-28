@@ -91,7 +91,7 @@ static void DataBallistics() {
         }
         ImGui::EndTable();
     }
-    ImGui::TextColored(cDim, T.guns ? "Read from the running game. Gravity on shells is 30 m/s², in water 12 m/s², and falls off slowly with height." : "Values of v1.15.33, the table was not found in this version of the game.");
+    if (!T.guns) ImGui::TextColored(cDim, "Values of v1.15.33, the table was not found in this version of the game.");
     ImGui::SeparatorText("Firing calculator");
     ImGui::PushItemWidth(fs * 7);
     ImGui::Checkbox("Own values", &custom);
@@ -355,7 +355,6 @@ static void DataRules() {
         {"Radar", "Effective range", "range x 0.02² / (FOV x x FOV y)", "In turns. A narrow beam sees farther, up to the block's limit."}};
     static char find[64] = "";
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16); ImGui::InputTextWithHint("##rf", "Find", find, sizeof find);
-    ImGui::SameLine(); ImGui::TextColored(cDim, "Read out of the game's code, v1.15.33. What can be changed is on Settings, Physics constants and Weapons.");
     if (!ImGui::BeginTable("rules", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) return;
     ImGui::TableSetupColumn("What", ImGuiTableColumnFlags_WidthStretch, 1.2f); ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.6f); ImGui::TableSetupColumn("Details", ImGuiTableColumnFlags_WidthStretch, 3); ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
     const char* g = "";
@@ -374,7 +373,6 @@ static void DataSettings() {
     if (!w.settings || !S.proc) { ImGui::TextColored(cWarn, "The settings were not found in this version of the game."); return; }
     const float fs = ImGui::GetFontSize(); const Proc& P = *S.proc; static char find[48] = "";
     ImGui::SetNextItemWidth(fs * 14); ImGui::InputTextWithHint("##sf", "Find", find, sizeof find); ImGui::SameLine();
-    ImGui::TextColored(cDim, "Named as in server.setGameSetting. They act at once and are saved with the world.");
     EditScope menu(ED_MENU); const bool guest = W.guest > 0; ImGui::BeginDisabled(guest || !MemBlocked().empty());
     if (ImGui::BeginTable("len", 8, ImGuiTableFlags_SizingFixedFit)) {
         auto num = [&](const char* n, u64 at, const char* unit, int lo) { int v = P.rd<int>(at); ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(n); ImGui::TableNextColumn(); ImGui::PushID(n); ImGui::SetNextItemWidth(fs * 5); if (TypeInt("##v", v)) MemSetT(at, MT_I32, std::max(lo, v), n, 0); ImGui::PopID(); if (*unit) { ImGui::SameLine(0, 4); ImGui::TextColored(cDim, "%s", unit); } };
@@ -413,7 +411,7 @@ static void DataPhysics() {
     ImGui::SetNextItemWidth(fs * 14); ImGui::InputTextWithHint("##pf", "Find, e.g. drag or recoil", find, sizeof find);
     ImGui::SameLine(); ImGui::Checkbox("Changed only", &changed); ImGui::SameLine();
     ImGui::BeginDisabled(!n || !MemBlocked().empty()); if (ImGui::Button(Fmt("Reset all (%d)###ra", n).c_str())) for (int i = 0; i < CONST_N; ++i) if (v[i] != kConst[i].normal) MemSetT(at + i * 4, MT_F32, kConst[i].normal, kConst[i].name, 0); ImGui::EndDisabled();
-    ImGui::PushTextWrapPos(0); ImGui::TextColored(n ? cWarn : cDim, n ? "%d changed from normal. The game saves these with your world, so reset them before saving if you don't want to keep them." : "The numbers the physics runs on. Changes act at once. The game saves them with your world.", n); ImGui::PopTextWrapPos();
+    if (n) { ImGui::PushTextWrapPos(0); ImGui::TextColored(cWarn, "%d changed from normal. The game saves these with your world, so reset them before saving if you don't want to keep them.", n); ImGui::PopTextWrapPos(); }
     if (!ImGui::BeginTable("pc", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) return;
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.6f); ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, fs * 14); ImGui::TableSetupColumn("Normal", ImGuiTableColumnFlags_WidthFixed, fs * 6); ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 1.4f); ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
     ImGui::BeginDisabled(!MemBlocked().empty());
@@ -442,7 +440,6 @@ static void DataWeapons() {
     const Proc& P = *S.proc; static const GameTables normal = GameTables::builtIn(); const float fs = ImGui::GetFontSize();
     gMemTables = {{gTables->guns, 7 * sizeof(GunRow)}, {gTables->shots, 15 * sizeof(ShotRow)}};
     GunRow g[7]; ShotRow t[15]; if (!P.read(gTables->guns, g, sizeof g) || !P.read(gTables->shots, t, sizeof t)) return;
-    ImGui::PushTextWrapPos(0); ImGui::TextColored(cDim, "Counts for every gun of that size in the world, yours and theirs. Lasts until the game is restarted, and is not saved."); ImGui::PopTextWrapPos();
     ImGui::BeginDisabled(!MemBlocked().empty());
     if (ImGui::Button("Reset all")) {
         for (int i = 0; i < 7; ++i) { auto& n = normal.gun[i]; const u64 a = gTables->guns + i * sizeof(GunRow); const std::string w = kGunNames[i];
@@ -525,7 +522,6 @@ static void DataConstants() {
 static void DataAddresses() {
     if (!NeedWorld()) return;
     const World& w = *gWorld;
-    ImGui::TextColored(cDim, "Click an address to open it on the Memory page");
     if (!ImGui::BeginTable("adr", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) return;
     ImGui::TableSetupColumn("What", ImGuiTableColumnFlags_WidthStretch, 1.4f); ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch, 1); ImGui::TableSetupColumn("Holds", ImGuiTableColumnFlags_WidthStretch, 3); ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
     int id = 0;
@@ -559,14 +555,15 @@ static void DataFormulas(); static void DataPower();   // formulas.h
 static void TabData() {
     W.wantWorld = true;
     static int page = 0;
-    static const struct { const char* n; void (*f)(); } p[] = {{"Clock and load", DataClock}, {"Weather", DataWeather}, {"Vehicle physics", DataVehicle}, {"Ballistics", DataBallistics}, {"Settings", DataSettings}, {"Physics constants", DataPhysics}, {"Weapons", DataWeapons}, {"Game rules", DataRules}, {"Values in files", DataConstants}, {"Addresses", DataAddresses}, {"Formulas", DataFormulas}, {"Electric use", DataPower}};
+    static const struct { const char* n; void (*f)(); const char* tip; } p[] = {{"Clock and load", DataClock, "Time of day, game speed and how much the game has to do."}, {"Weather", DataWeather, "Rain, fog, wind and temperature at any place, and setting them."}, {"Vehicle physics", DataVehicle, "Mass, speed, air and water forces of the chosen vehicle."}, {"Ballistics", DataBallistics, "Speed, drag and range of every gun, and a calculator for the elevation.\nGravity on shells is 30 m/s\xC2\xB2, in water 12 m/s\xC2\xB2, and falls off slowly with height."}, {"Settings", DataSettings, "All world settings, named as in server.setGameSetting. They act at once and are saved with the world."}, {"Physics constants", DataPhysics, "The numbers the game's physics runs on, such as gravity and drag. Changes act at once and are saved with your world."}, {"Weapons", DataWeapons, "Speed, drag, spread and more of each gun. Counts for every gun of that size in the world, yours and theirs, until the game is restarted. Not saved."}, {"Game rules", DataRules, "Limits and fixed numbers in the game's code. What can be changed is on Settings, Physics constants and Weapons."}, {"Values in files", DataConstants, "The values the game reads from rom\\data\\realtime_values."}, {"Addresses", DataAddresses, "Where the main objects are in memory. Click one to open it on the Memory page."}, {"Formulas", DataFormulas, "Every calculation of the game in plain words, with a calculator."}, {"Electric use", DataPower, "What every electric block uses or makes per tick, from a full battery. 60 ticks are one second. A battery at half charge gives half."}};
+    static const struct { const char* name; std::vector<int> pages; } groups[] = {{"Live", {0, 1, 2}}, {"Calculate", {3, 10, 11}}, {"Change", {4, 5, 6}}, {"Look up", {7, 8, 9}}};
     if (S.dataPage >= 0) { page = std::min(S.dataPage, 11); S.dataPage = -1; }
-    { EditScope menu(page == 0 || page == 1 || page == 4 ? ED_MENU : ED_SHARED); MemBar(false); }
-    ImGui::BeginChild("dl", ImVec2(ImGui::GetFontSize() * 9, 0));
-    for (int i : {0, 1, 2, 3, 10, 11, 7, 4, 5, 6, 8, 9}) if (ImGui::Selectable(p[i].n, page == i)) page = i;
+    ImGui::BeginChild("dl", ImVec2(ImGui::GetFontSize() * 10, 0));
+    for (auto& g : groups) { if (&g != groups) ImGui::Spacing(); ImGui::TextColored(cDim, "%s", g.name); for (int i : g.pages) { if (ImGui::Selectable(p[i].n, page == i)) page = i; Tip("%s", p[i].tip); } }
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("dp", ImVec2(0, 0), ImGuiChildFlags_Borders);
-    p[page].f();
+    if (page == 0 || page == 1 || (page >= 4 && page <= 6)) { EditScope menu(page == 5 || page == 6 ? ED_SHARED : ED_MENU); MemBar(false); }
+    S.dataVehicle = page == 2; p[page].f();
     ImGui::EndChild();
 }

@@ -250,12 +250,12 @@ struct GameTables {
         if (!P.read(P.base, &dos, sizeof dos) || !P.read(P.base + dos.e_lfanew, &nt, sizeof nt)) return;
         std::vector<IMAGE_SECTION_HEADER> sec(nt.FileHeader.NumberOfSections);
         P.read(P.base + dos.e_lfanew + FIELD_OFFSET(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader, sec.data(), sec.size() * sizeof sec[0]);
+        const std::vector<u8> img = P.image();
         for (auto& s : sec) {
             bool code = s.Characteristics & IMAGE_SCN_MEM_EXECUTE;
             u32 n = s.Misc.VirtualSize;
             if (n < 64 || n > (64u << 20)) continue;
-            std::vector<u8> m(n);
-            P.readLoose(P.base + s.VirtualAddress, m.data(), n);
+            if ((u64)s.VirtualAddress + n > img.size()) continue; const std::vector<u8> m(img.begin() + s.VirtualAddress, img.begin() + s.VirtualAddress + n);
             if (code) {  // "ticks / (settings->day_length * 3600)": imul r32,[rax],0E10h right after the call that returns the settings
                 std::map<u64, int> votes;
                 for (u32 i = 60; i + 8 < n; ++i) {
@@ -533,6 +533,9 @@ private:
             k.floor = get<float>(b, WL::T_FLOOR); k.owned = b[WL::T_OWNED]; k.cost = get<u32>(b, WL::T_COST);
             size_t s = k.name.find_last_of("\\/"); if (s != std::string::npos) k.name = k.name.substr(s + 1);
             if (k.name.size() > 4 && k.name.compare(k.name.size() - 4, 4, ".xml") == 0) k.name.resize(k.name.size() - 4);
+#ifdef CHECKS
+            { static const char* q = getenv("SW_TILE_SHIFT"); int dx = 0, dz = 0; if (q && sscanf(q, "%d,%d", &dx, &dz) == 2) { k.x += dx; k.z += dz; } }   // test builds: brings land next to the test vehicles
+#endif
             if (!k.name.empty()) out.push_back(k);
             return;
         }

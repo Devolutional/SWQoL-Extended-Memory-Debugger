@@ -317,7 +317,6 @@ static void Disassemble(int fi) {
 static void FnLink(int fi, const std::string& extra, int id) { if (Link(FnFull(fi) + extra, id)) OpenFn(fi); }
 static void Rename(const std::string& key, const char* what) {
     if (ImGui::IsWindowAppearing()) { auto u = CU.user.find(key); snprintf(CU.namebuf, sizeof CU.namebuf, "%s", u == CU.user.end() ? "" : u->second.c_str()); ImGui::SetKeyboardFocusHere(); }
-    ImGui::TextColored(cDim, "Your own name for this %s. Empty puts the old one back.", what);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16);
     if (ImGui::InputText("##n", CU.namebuf, sizeof CU.namebuf, ImGuiInputTextFlags_EnterReturnsTrue) | ImGui::Button("Save name")) { std::string s = CU.namebuf; for (char& c : s) if (c == '\t') c = ' '; if (s.empty()) CU.user.erase(key); else CU.user[key] = s; SaveNames(); CU.asmOf = -1; ImGui::CloseCurrentPopup(); }
 }
@@ -470,7 +469,6 @@ static void TabClasses() {
         ImGui::BeginChild("cn"); Heading("Classes of the game");
         ImGui::Text("%d classes, %d functions, read from %s", (int)m.cls.size(), (int)m.fns.size(), S.proc ? S.proc->exe.c_str() : "the exe");
         ImGui::PushTextWrapPos(std::min(fs * 40, ImGui::GetContentRegionAvail().x));
-        ImGui::TextColored(cDim, "Class names and inheritance come from the exe itself. Fields, parameters and types are worked out from what the code does with them, so a type can be off where the game hardly uses a value. Function names are known for the ones that matter most. The others are numbered, and you can name them.");
         if (CU.foreign) ImGui::TextColored(cWarn, "%d function table entries are changed by another mod.", CU.foreign);
         ImGui::PopTextWrapPos(); ImGui::EndChild(); return;
     }
@@ -604,7 +602,7 @@ static void TabCalls() {
     ImGui::Checkbox("Blocks", &CU.wantBlocks); ImGui::SameLine(); ImGui::Checkbox("Microcontroller elements", &CU.wantParts); ImGui::SameLine(); ImGui::Checkbox("Ports", &CU.wantPorts); ImGui::SameLine(); ImGui::Checkbox("Whole game", &CU.wantRest); Tip("Every class, also the ones that have nothing to do with vehicles: network, menus, objects, world. Costs some frame rate.");
     ImGui::EndDisabled();
     auto r = CU.result;
-    if (!r) { ImGui::Spacing(); ImGui::PushTextWrapPos(std::min(fs * 42, ImGui::GetContentRegionMax().x)); ImGui::TextColored(cDim, "Shows which functions the game runs on each block, how often, with what, and which function called them. Functions without a place in a function table can't be recorded. They still show up as callers, and the Classes page lists where they are called."); ImGui::PopTextWrapPos(); return; }
+    if (!r) { ImGui::Spacing(); ImGui::PushTextWrapPos(std::min(fs * 42, ImGui::GetContentRegionMax().x)); ImGui::TextColored(cDim, "Nothing recorded yet."); ImGui::PopTextWrapPos(); return; }
     ImGui::SameLine(); if (on) ImGui::TextColored(cGood, "%.0f calls/s, %.0f s", r->perSecond, r->seconds); else ImGui::TextColored(cDim, "%llu calls in %.0f s", (unsigned long long)r->total, r->seconds);
     if (r->lost) { ImGui::SameLine(); ImGui::TextColored(cWarn, "%u not listed", r->lost); Tip("Too many different callers and objects at once. Record less to get everything."); }
     ImGui::SetNextItemWidth(fs * 14); ImGui::InputTextWithHint("##cf", "Block, class, function or caller", CU.cfilter, sizeof CU.cfilter);

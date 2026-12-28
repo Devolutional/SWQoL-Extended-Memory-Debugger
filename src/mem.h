@@ -99,6 +99,23 @@ struct Proc {
         }
     }
 
+    // The game's image, with the code as it is in the exe on disk. Mods write jumps over the start of the functions they
+    // change, so looking for a function by its bytes in memory finds nothing once such a mod runs.
+    std::vector<u8> image(bool* disk = nullptr) const {
+        std::vector<u8> m(imgSize); readLoose(base, m.data(), m.size()); if (disk) *disk = false;
+        wchar_t path[1024]; if (!GetModuleFileNameExW(h, nullptr, path, 1024)) return m;
+        FILE* f = _wfopen(path, L"rb"); if (!f) return m; std::vector<u8> d; fseek(f, 0, SEEK_END); const long n = ftell(f); fseek(f, 0, SEEK_SET);
+        if (n > 0x400 && n < (256 << 20)) { d.resize(n); if (fread(d.data(), 1, n, f) != (size_t)n) d.clear(); } fclose(f); if (d.empty()) return m;
+        const u32 at = ((IMAGE_DOS_HEADER*)&d[0])->e_lfanew; if (at + sizeof(IMAGE_NT_HEADERS64) + 0x800 > d.size()) return m; auto* nt = (IMAGE_NT_HEADERS64*)&d[at];
+        if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.TimeDateStamp != stamp || nt->OptionalHeader.SizeOfImage != imgSize) return m;
+        auto* s = IMAGE_FIRST_SECTION(nt); const int count = std::min<int>(nt->FileHeader.NumberOfSections, 40);
+        for (int i = 0; i < count; ++i) if ((s[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) && (u8*)(s + i + 1) <= &d[0] + d.size()) {
+            const size_t size = std::min(s[i].SizeOfRawData, s[i].Misc.VirtualSize); if (s[i].PointerToRawData + size > d.size() || s[i].VirtualAddress + size > m.size()) continue;
+            memcpy(&m[s[i].VirtualAddress], &d[s[i].PointerToRawData], size); if (disk) *disk = true;
+        }
+        return m;
+    }
+
     const VTable* classOf(u64 vtable) const {
         auto it = vt.find(vtable);
         if (it == vt.end()) { u64 real = VtAlias::of(vtable); if (real) it = vt.find(real); }

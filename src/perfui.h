@@ -20,7 +20,6 @@ static void TabOverlay() {
     ImGui::Dummy(ImVec2(0, fs * .4f));
     if (!OL.on()) { ImGui::PushTextWrapPos(fs * 46); ImGui::TextColored(cDim, "%s", v.state == OverlayLoader::RUNNING ? "The overlay runs, but it is not answering yet. Its settings show up here once the game draws its next frame." : "Draw distances and the world overlay can be changed here once the overlay runs in the game."); ImGui::PopTextWrapPos(); ImGui::EndChild(); return; }
     ImGui::PushFont(gHead); ImGui::TextUnformatted("Draw distance"); ImGui::PopFont();
-    ImGui::TextColored(cDim, "Moving a slider changes the game at once. \"Game's own\" gives the original value back.");
     auto slide = [&](const char* label, int on, int metres, float lo, float hi, const char* tip) {
         const bool have = OL.has(metres) && (on < 0 || OL.has(on)), used = on < 0 || OL.value(on) > .5f;
         ImGui::PushID(label); ImGui::BeginDisabled(!have);
@@ -40,6 +39,7 @@ static void TabOverlay() {
     ImGui::Dummy(ImVec2(0, fs * .4f)); ImGui::PushFont(gHead); ImGui::TextUnformatted("Drawn in the world"); ImGui::PopFont();
     auto box = [&](const char* label, int i, const char* tip) { bool b = OL.value(i) > .5f; ImGui::BeginDisabled(!OL.has(i)); if (ImGui::Checkbox(label, &b)) OL.request(i, b); ImGui::EndDisabled(); Tip("%s", tip); };
     box("Radar field of view", O::RADAR_FOV, "Four lines and the outline at the end of the effective range.");
+    box("Only radars that are on", O::RADAR_ACTIVE, "Leaves out the field of view, direction and targets of radars that are switched off or have no power.");
     box("Where the radar looks right now", O::RADAR_SWEEP, "One line in the current direction, and the limits of the sweep.");
     box("Boxes around targets the radars should spot", O::RADAR_TARGETS, "Green: in the beam. Yellow: within the sweep, the beam gets there.");
     box("Weapon trajectories", O::TRAJECTORIES, "Path of every weapon for its direction, ammo and speed.");
@@ -51,7 +51,7 @@ static void TabOverlay() {
     box("Weapon names", O::TEXT_WEAPON, "At the muzzle."); box("Impact numbers", O::TEXT_IMPACT, "Distance, flight time, speed, spread.");
     ImGui::Unindent(fs); ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0, fs * .4f)); ImGui::PushFont(gHead); ImGui::TextUnformatted("Drawn in the vehicle editor"); ImGui::PopFont();
-    box("Radar field of view##e", O::EDITOR_FOV, "With the ocean line for reference."); box("Turning planes of pivots and hinges", O::JOINTS, "As long as the part they turn.");
+    box("Radar field of view##e", O::EDITOR_FOV, "With the ocean line for reference."); box("Turning planes of pivots and hinges", O::JOINTS, "As long as the part they turn."); box("Weight and centers of each sub-body", O::BODIES, "Center of mass and lift, dry and wet weight of every sub-body on its own.");
     ImGui::Dummy(ImVec2(0, fs * .4f));
     if (ImGui::Button("Keep these settings", ImVec2(fs * 11, 0))) { OL.request(OverlayLink::SAVE, 1); Toast("Saved for the next start"); } Tip("Writes them to the overlay's settings file, so they are back after a restart.");
     const std::string n = OL.note(); if (!n.empty()) { ImGui::Dummy(ImVec2(0, fs * .4f)); ImGui::TextColored(cDim, "What the overlay says"); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(n.c_str()); ImGui::PopTextWrapPos(); }
@@ -139,7 +139,7 @@ static void TabPerf() {
         ImGui::Dummy(ImVec2(0, 4));
         if (ImGui::Button(PV.frozen ? "Continue" : "Freeze", ImVec2(fs * 6, 0))) PV.frozen = !PV.frozen; Tip("Holds the graphs still, to look at a slow frame.");
         ImGui::SameLine(); ImGui::SetNextItemWidth(fs * 11); ImGui::Combo("##sc", &PV.scale, "Automatic height\0" "20 ms\0" "40 ms\0" "100 ms\0");
-        ImGui::SameLine(); ImGui::TextColored(cDim, detail ? "The same graphs as F1. All show the same frames, newest on the right. Point at one for its numbers." : "Only the length of each frame is known here");
+        if (!detail) { ImGui::SameLine(); ImGui::TextColored(cDim, "Only the length of each frame is known here"); }
         const float bw = 3; const int n = (int)fr.size(), from = std::max(0, n - (int)(ImGui::GetContentRegionAvail().x / bw));
         const float fixed = PV.scale == 1 ? 20.f : PV.scale == 2 ? 40.f : PV.scale == 3 ? 100.f : 0;
         float top = fixed; if (!top) { top = 20; for (int i = from; i < n; ++i) top = std::max(top, fr[i].total); top = std::min(top * 1.08f, std::max(20.f, bad * 2.5f)); }

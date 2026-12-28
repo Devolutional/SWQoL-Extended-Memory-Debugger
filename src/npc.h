@@ -41,7 +41,7 @@ struct NpcTools {
     std::string movePlayer(Hand& H, const Proc& P, const World& w, const WObj& o, const WPlayer& p, const P3& to) {
         if (!mover) {
             static const u8 want[] = {0x48, 0x8B, 0x89, 0x18, 0x02, 0x00, 0x00, 0x48, 0x83, 0xC1, 0x18, 0x45, 0x33, 0xC9, 0x4C, 0x8D, 0x44, 0x24, 0x20, 0x41, 0x0F, 0xB7, 0xD7, 0xE8};
-            std::vector<u8> m(P.imgSize); P.readLoose(P.base, m.data(), m.size()); int hits = 0;
+            const std::vector<u8> m = P.image(); int hits = 0;
             for (size_t i = 0; i + 40 < m.size(); ++i) { auto* q = (const u8*)memchr(&m[i], want[0], m.size() - 40 - i); if (!q) break; i = q - &m[0]; if (memcmp(q, want, sizeof want)) continue; int rel; memcpy(&rel, q + sizeof want, 4); mover = P.base + i + sizeof want + 4 + rel; ++hits; }
             if (hits != 1) mover = 0;
         }

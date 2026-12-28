@@ -32,9 +32,7 @@ static std::vector<EngineGroup> Engines(const Vehicle& v) {
     return r;
 }
 static void EngineTable() {   // what the parts can do at best
-    ImGui::PushTextWrapPos(0);
-    ImGui::TextColored(cDim, "Push at full fuel, the best mixture and an open exhaust: 0.32 x size x RPS x curve. Size is 1, 27 or 125 blocks, and the curve is 4(x + 0.5) / (x + 1)² - 1 with x = RPS / 50. It is the same unit as \"Drives it\" above: inertia times RPS gained per tick.");
-    ImGui::PopTextWrapPos();
+    ImGui::TextColored(cDim, "At full fuel, the best mixture and an open exhaust"); Tip("Push is inertia times the RPS gained per tick. The formula, with every part explained, is under Game data, Formulas.");
     if (ImGui::BeginTable("eb", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
         for (auto* c : {"RPS", "Curve", "Cylinder 1x1", "Piston 3x3", "Piston 5x5", "Fuel, 1x1, l/s", "Loss per inertia"}) ImGui::TableSetupColumn(c); ImGui::TableHeadersRow();
         for (int n : {2, 5, 10, 15, 20, 30, 40, 50, 60}) { const double k = EngineCurve(n), p = kEnginePush * n * k; ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::Text("%d", n); ImGui::TableNextColumn(); ImGui::Text("%.2f", k); ImGui::TableNextColumn(); ImGui::Text("%.2f", p); ImGui::TableNextColumn(); ImGui::Text("%.0f", p * 27); ImGui::TableNextColumn(); ImGui::Text("%.0f", p * 125); ImGui::TableNextColumn(); ImGui::Text("%.4f", 4e-6 * n * 60 * 10); ImGui::TableNextColumn(); ImGui::Text("%.2f", n * 0.01); }

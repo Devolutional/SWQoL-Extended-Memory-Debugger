@@ -3,6 +3,7 @@
 #include <cstdarg>
 #include "worker.h"
 #include "http.h"
+#include "update.h"
 #include "cli.h"
 #include "inject.h"
 #include "blockart.h"
@@ -44,7 +45,7 @@ struct UI {
     int kindFilter = 0;
     // map
     int mapBody = 0, mapAxis = 0, mapLayer = 0;
-    bool mapAll = true, mapPaint = false, mapWires = true, map3Paint = true, map3Wires = false, mapMeshes = true, mapFlight = false;
+    bool dataVehicle = false; bool mapAll = true, mapPaint = false, mapWires = true, map3Paint = true, map3Wires = false, mapMeshes = true, mapFlight = false;
     float mapZoom = 0;
     ImVec2 mapPan{0, 0};
     bool map3d = true;
@@ -226,13 +227,13 @@ static OverlayLoader& Ov = *new OverlayLoader;  // its thread runs until the pro
 static void OverlayPopup(const OverlayLoader::View& v) {
     const float wrap = ImGui::GetFontSize() * 26;
     ImGui::PushTextWrapPos(wrap);
-    ImGui::TextColored(cDim, "One menu inside the game: vehicle editor tools, radars and trajectories in the world, draw distances and all swQolSuite tweaks.");
+
     ImGui::Spacing();
     switch (v.state) {
         case OverlayLoader::NO_GAME: ImGui::TextColored(cWarn, Ov.autoLoad ? "Waiting for Stormworks to start." : "Start Stormworks first."); break;
         case OverlayLoader::STARTING: ImGui::TextColored(cWarn, "Waiting for the game to finish starting."); break;
         case OverlayLoader::LOADING: ImGui::TextColored(cWarn, "Loading..."); break;
-        case OverlayLoader::RUNNING: ImGui::TextColored(cGood, "Running."); ImGui::TextColored(cDim, "Press ~ in the game to open its menu. The Settings page there unloads it."); break;
+        case OverlayLoader::RUNNING: ImGui::TextColored(cGood, "Running."); ImGui::TextColored(cDim, "~ opens its menu in the game"); break;
         case OverlayLoader::OLD:
         case OverlayLoader::FAILED: ImGui::TextColored(cBad, "%s", v.error.c_str()); break;
         case OverlayLoader::NOT_LOADED: ImGui::TextColored(cDim, "Not loaded in this game."); break;
@@ -314,6 +315,9 @@ static void Stat(const char* label, const std::string& val, float w) {
 }
 static void CrewTable(const Vehicle& v);
 #include "radarui.h"
+static void SaveVehicle(int id, const std::string& name, bool open); static void SaveMenu(int id, const std::string& name, bool loaded);
+static void VehicleEdit(const Vehicle& v); static void VehicleOnMap(const Vehicle& v);
+#include "pipesui.h"
 static void VehicleOverview(const Vehicle& v) {
     const float gap = ImGui::GetStyle().ItemSpacing.x, w = (ImGui::GetContentRegionAvail().x - gap * 6) / 7;
     int nodes = 0; for (auto& s : v.slots) nodes += s.exists;
@@ -324,7 +328,13 @@ static void VehicleOverview(const Vehicle& v) {
     Stat("Nodes", Fmt("%d", nodes), w); ImGui::SameLine();
     Stat("Wires", Fmt("%d", v.links), w); ImGui::SameLine();
     Stat("Controllers", Fmt("%d", (int)v.mcs.size()), w);
-    ImGui::Dummy(ImVec2(0, 8));
+    ImGui::Dummy(ImVec2(0, 4));
+    if (ImGui::Button("3D view")) { S.map3d = true; PU.on = S.mapFlight = false; S.gotoTab = TAB_MAP; } Tip("The vehicle on the Block map page, in 3D.");
+    ImGui::SameLine(); if (ImGui::Button("Pipes and shafts")) { S.map3d = PU.on = true; S.gotoTab = TAB_MAP; } Tip("Every pipe run and shaft in 3D: what is in it, what turns it, and the logic on it.");
+    ImGui::SameLine(); if (ImGui::Button("Edit blocks")) VehicleEdit(v); Tip("Opens this vehicle for building: add, remove, move, wire and paint blocks. Uses your saved file, or takes it from the world if you have none.");
+    ImGui::SameLine(); if (ImGui::Button("Save as file...")) SaveVehicle(v.id, v.name, false); Tip("Writes the vehicle as it is in the world into a vehicle file you can load at a workbench. You need no saved copy of it.");
+    ImGui::SameLine(); if (ImGui::Button("Show on map")) VehicleOnMap(v); Tip("Goes to it on the World map.");
+    ImGui::Dummy(ImVec2(0, 4));
     ImGui::SeparatorText("Bodies");
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY;
     float hh = std::min<float>((float)v.bodies.size() + 1.6f, 9) * ImGui::GetFrameHeight();
@@ -999,9 +1009,7 @@ static void HttpSidePanel(int side) {
     int removeId = 0;
     if (!L) {
         ImGui::Dummy(ImVec2(0, 8));
-        ImGui::TextWrapped(side == HTTP_SERVER
-            ? "Receives what addon scripts send with server.httpGet, shows every request here, and sends back a reply that arrives in the addon's httpReply(port, request, reply)."
-            : "Receives what microcontroller scripts send with async.httpGet, shows every request here, and sends back a reply that arrives in the script's httpReply(port, request, reply).");
+        ImGui::TextColored(cDim, "%s", side == HTTP_SERVER ? "For addon scripts: server.httpGet" : "For microcontroller scripts: async.httpGet"); Tip("Every request shows up here. Your reply arrives in the script's httpReply(port, request, reply).");
     } else {
         ImGui::Text("http://localhost:%d", L->port); ImGui::SameLine();
         ImGui::TextColored(L->error ? cBad : L->open ? cGood : cDim, "%s", L->state.empty() ? "Starting" : L->state.c_str());
@@ -1260,9 +1268,13 @@ static void Inspector(const Vehicle& v) {
 #include "mcfileui.h"
 #include "openui.h"
 #include "modsui.h"
+#include "saveui.h"
+static void VehicleEdit(const Vehicle& v) { if (BuildOpen()) { Toast("A file is open in the block editor. Close it first."); BuildShow(); } else BuildFrom(v); }
+static void VehicleOnMap(const Vehicle& v) { if (gWorld) for (auto& k : gWorld->vehs) if (k.id == v.id) { ShowOnMap(SEL_VEH, k.addr, k.pos); return; } Toast("It is not in the world's list"); }
 static bool BuildOpen() { return BU.open; }
 static void BuildShow() { BU.show = true; gMap3.forget(); MU.shown.clear(); }
 
+#include "hints.h"
 #include "shell.h"
 static bool SidePanelOn() { return PF.inspector; }  // the Memory page always has something to show there
 
@@ -1274,7 +1286,7 @@ static void Frame() {
     }
     PullWorld();
     SwitchTick();
-    MemHold();
+    MemHold(); SaveTick();
     OverlayTick();
     PlacesTick();
     if (!MU.art.lib) MU.art.lib = &gLib;
@@ -1303,7 +1315,7 @@ static void Frame() {
     Header(pg);
     auto v = S.live.veh;
     const bool nets = gPage >= TAB_FLUIDS && gPage <= TAB_TORQUE;
-    W.wantNets = nets;
+    W.wantNets = nets || ((PU.on || (S.mapFlight && MU.bodies)) && gPage == TAB_MAP && S.map3d);
     bool chosen = gPage == TAB_MEMORY; if (v && S.selComp) for (auto& c : v->comps) chosen |= c.addr == S.selComp;
     const bool file = gPage == TAB_MAP && BU.show && BU.open;
     const bool inspector = pg.inspector && PF.inspector && chosen && !file;
@@ -1414,9 +1426,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
 
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr;
+    io.IniFilename = nullptr; io.ConfigDragClickToInputText = true;   // a click on any number starts typing
+    GImGui->TestEngineHookItems = true; GSwItemHook = HintItem;
     gDpi = scale;
-    LoadPrefs();
+    LoadPrefs(); UpdateStart();
     Fonts(gDpi * PF.scale / 100); Theme(gDpi * PF.scale / 100);
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(gDev, gCtx);
@@ -1432,7 +1445,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         if (gRW) { if (gRtv) { gRtv->Release(); gRtv = nullptr; } gSwap->ResizeBuffers(0, gRW, gRH, DXGI_FORMAT_UNKNOWN, 0); gRW = 0; MakeRtv(); }
         if (gRestyle) { gRestyle = false; Restyle(); }
         ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
-        Frame();
+        gPageNow = gPage; Frame(); HintShow();
         ImGui::Render();
         const float bg[4] = {0.059f, 0.067f, 0.078f, 1};
         gCtx->OMSetRenderTargets(1, &gRtv, nullptr); gCtx->ClearRenderTargetView(gRtv, bg);
@@ -1446,8 +1459,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     H.stop();
     gArt.stop();
     FW.stop(); OL.close();
-    MapStop(); gLib.stop(); if (FU.net.joinable()) FU.net.join(); gSpawn.close(); MO.view.release();
+    MapStop(); World3DRelease(); gLib.stop(); if (FU.net.joinable()) FU.net.join(); gSpawn.close(); MO.view.release();
     gMap3.release();
     ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
+    if (gRestart) { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); std::wstring exe = HomeFolder() + L"\\" + upd::kFiles[0]; if (!upd::Exists(exe)) exe = p; ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, HomeFolder().c_str(), SW_SHOWNORMAL); }
     return 0;
 }

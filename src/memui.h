@@ -5,6 +5,16 @@
 #include "post.h"
 #include "rights.h"
 // A number box that only counts once you are done typing: Enter, Tab or clicking elsewhere.
+// A box for any number. Takes decimals, also with a comma. True once typing is finished.
+static bool TypeNumber(const char* id, const std::string& now, double& out) {
+    static std::string hold; static ImGuiID of = 0; const ImGuiID me = ImGui::GetID(id); char b[64]; snprintf(b, sizeof b, "%s", of == me ? hold.c_str() : now.c_str());
+    ImGui::InputText(id, b, sizeof b, ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CharsScientific); if (ImGui::IsItemActive()) { of = me; hold = b; }
+    const bool done = ImGui::IsItemDeactivatedAfterEdit(); if (!ImGui::IsItemActive() && of == me) of = 0;
+    if (!done) return false; for (char& c : b) if (c == ',') c = '.';
+    char* e; const double v = strtod(b, &e); if (e == b || !std::isfinite(v)) return false; out = v; return true;
+}
+// A number whose type the code does not tell: decimals have bit patterns that would be absurd as whole numbers.
+static bool LooksDecimal(u32 raw) { float f; memcpy(&f, &raw, 4); const int i = (int)raw; return raw && (i > 2000000 || i < -2000000) && std::isfinite(f) && fabsf(f) > 1e-7f && fabsf(f) < 1e9f; }
 static bool TypeInt(const char* id, int& v) { static int typed; int x = v; if (ImGui::InputInt(id, &x, 0, 0)) typed = x; if (!ImGui::IsItemDeactivatedAfterEdit()) return false; v = typed; return true; }
 static bool TypeFloat(const char* id, float& v) { static float typed; float x = v; if (ImGui::InputFloat(id, &x, 0, 0, "%.4g")) typed = x; if (!ImGui::IsItemDeactivatedAfterEdit()) return false; v = typed; return true; }
 static Hand gHand;          // values held inside the game, and calls to its own functions
@@ -210,7 +220,6 @@ static void MemBar(bool table) {
     ImGui::SameLine();
     if (ImGui::Button(Fmt("Changes (%d)%s###chg", (int)ME.done.size(), held ? Fmt(", %d held", held).c_str() : "").c_str())) ImGui::OpenPopup("changes");
     ImGui::EndDisabled();
-    if (table) { ImGui::SameLine(); ImGui::TextColored(cDim, "Double-click to change, right-click for more"); }
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(ImGui::GetFontSize() * 52, ImGui::GetFontSize() * 26));
     if (ImGui::BeginPopup("changes")) {
         int undo = -1;

@@ -31,6 +31,13 @@ Hull, wing and propulsion forces use the game's own formulas. A hovering test he
 
 **Performance** shows the graphs of the game's F1 overlay: the main thread (PRE FRAME, its parts, HARDWARE) and one graph for each of the game's threads with all its named parts, plus F1's numbers for graphics memory and network. It reads the profiler of the game itself, so it needs game build v1.15.33. Click a part to hide it, *Freeze* holds the graph to look at a slow frame. On another build, or with a dedicated server, it shows what is left: frame lengths from the overlay, ticks, processor and memory.
 
+**Pipes and shafts** are traced from the connection faces in the blocks' definitions, the way the game joins them. On test vehicles the runs were the same as the game's own. The same pipe block carries a fluid or a shaft, depending on what it meets.
+
+* Live, contents, pressure and RPS are the game's own numbers. In a file and in the vehicle editor nothing flows yet, so the fluid is worked out: from tanks that are not empty, then from what engines, manifolds, scoops and rockets expect at that port, then on through valves, pumps and filters. If nothing says what it is, it stays "unknown fluid".
+* Connections of blocks from mods that are not installed on this PC are not known, so a run ends there.
+
+**Each sub-body**: dry is the sum of its blocks, wet adds the fluids in its tanks. The game itself makes light sub-bodies heavier in its physics, at least 1/40 of the heaviest one, and corrects gravity for it. The weights shown are the real ones, without that.
+
 ## Classes, Calls and Memory
 
 **Where it comes from**: class names and what they are built on are stored in the game's exe (about 1960 classes and 23,800 functions). The game does not contain function names, parameters or field types. Those are worked out from the machine code: which registers a function reads, how it uses each value, and which text it uses with it. So:
@@ -50,6 +57,8 @@ Hull, wing and propulsion forces use the game's own formulas. A hovering test he
 **Memory**: *Used by* names the functions that read or write each field, with a `*` for writing. During a recording the ones running right now are green, and the panel on the right lists every function running on that block or vehicle, how often, and where it is called from.
 
 ## World map, NPCs, Radios and Game data
+
+**The world in 3D** uses the game's own land and building models from `rom\data\tiles` and `rom\meshes`. Land further than 2.5 km away is drawn without buildings, and simplified. Doors, cranes and other moving parts of the land stand still. Vehicles that are not loaded have no blocks in memory, so they show as a dot.
 
 **World map**: drag to move, wheel to zoom, click to select, right-click for a marker, distances and coordinates. *Layers* turns things on and off (the 2000 or so loot spots are off at first). *All* shows the whole seed. Land shapes come from `rom\data\tiles` next to the running game.
 

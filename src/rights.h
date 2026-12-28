@@ -7,7 +7,7 @@ struct Rights {
     DWORD pid = 0; u64 add = 0, remove = 0;
     bool find(const Proc& P) {
         if (pid == P.pid) return add && remove;
-        pid = P.pid; add = remove = 0; int na = 0, nr = 0; std::vector<u8> m(P.imgSize); P.readLoose(P.base, m.data(), m.size());
+        pid = P.pid; add = remove = 0; int na = 0, nr = 0; const std::vector<u8> m = P.image();
         for (size_t i = 0x1000; i + 0x100 < m.size(); ++i) {   // both begin with "nothing to do for peer 0", then look for the peer in the list and write its admin right
             auto* q = (const u8*)memchr(&m[i], 0x45, m.size() - 0x100 - i); if (!q) break; i = q - &m[0];
             if (m[i + 1] != 0x85 || m[i + 2] != 0xC0 || m[i + 3] != 0x0F || m[i + 4] != 0x84 || m[i + 9] != 0x48 || m[i + 10] != 0x89 || m[i - 1] != 0xCC) continue;

@@ -2,7 +2,7 @@
 
 Two tools for Stormworks: Build and Rescue in one package:
 
-* **Memory Live Editor** (`SWQoL + Memory Live Editor.exe`): a window next to the game. It shows everything inside a running game live, and most of it can be changed: vehicles, logic, Lua, fluids, power, NPCs, players, radios, game settings and raw memory. It also opens and edits saved vehicles, microcontrollers, addons and component mods.
+* **Memory Live Editor** (`SWQoL + Memory Live Editor.exe`): a window next to the game. It shows everything inside a running game live, and most of it can be changed: vehicles, logic, Lua, fluids, power, NPCs, players, radios, game settings and raw memory. It also opens and edits saved vehicles, microcontrollers, addons and component mods, shows the world in 3D, and can save any vehicle in the world as a file.
 * **SWQoL overlay** (`SWOverlay.dll`): a menu inside the game. It adds tools to the vehicle editor, draws radars and weapon trajectories in the world, sets draw distances, and has all swQolSuite tweaks.
 
 ## Quick start

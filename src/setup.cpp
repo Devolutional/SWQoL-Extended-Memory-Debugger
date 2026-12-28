@@ -18,6 +18,7 @@
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "update.h"
 
 static const wchar_t* kApp = L"SWQoL + Memory Live Editor";
 static const wchar_t* kExe = L"SWQoL + Memory Live Editor.exe"; static const wchar_t* kDll = L"SWOverlay.dll";
@@ -33,11 +34,12 @@ static std::wstring Reason(DWORD e) { wchar_t* t = nullptr; FormatMessageW(FORMA
 
 // ---- the steps, filled in by the worker and drawn by the window
 enum State { WAITING, RUNNING, DONE, SKIPPED, FAILED };
-enum { S_CHECK, S_GCC, S_RUST, S_OVERLAY, S_APP, S_COPY, S_LINKS, S_N };
+enum { S_CHECK, S_UPDATE, S_GCC, S_RUST, S_OVERLAY, S_APP, S_COPY, S_LINKS, S_N };
 struct Step { const char* name; float weight; State state = WAITING; float part = 0; std::string note; double began = 0, took = 0; bool used = true; };
-static Step gStep[S_N] = {{"Look at this PC", 1}, {"Get the C++ compiler", 12}, {"Get the Rust compiler", 14}, {"Build the in-game overlay", 48}, {"Build the Live Editor", 18}, {"Copy the files", 3}, {"Make the shortcuts", 1}};
+static Step gStep[S_N] = {{"Look at this PC", 1}, {"Look for a newer version", 8}, {"Get the C++ compiler", 12}, {"Get the Rust compiler", 14}, {"Build the in-game overlay", 48}, {"Build the Live Editor", 18}, {"Copy the files", 3}, {"Make the shortcuts", 1}};
 static std::mutex gMu; static std::vector<std::string> gLog; static std::string gError, gHint; static std::atomic<bool> gBusy{false}, gDone{false}, gStop{false}; static HANDLE gJob = nullptr; static std::thread gThread;
-static std::wstring gFrom, gTo; static bool gBuild = false, gDesk = true, gMenu = true, gStart = true;
+static std::wstring gFrom, gTo, gFiles; static bool gKeep = false; static std::string gNewer;   // gFiles: where the finished files are, gFrom or a newer release from GitHub
+static bool gBuild = false, gDesk = true, gMenu = true, gStart = true;
 static double Now() { static LARGE_INTEGER f; LARGE_INTEGER c; if (!f.QuadPart) QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (double)c.QuadPart / f.QuadPart; }
 static void Log(const std::string& s) { std::lock_guard<std::mutex> g(gMu); if (gLog.size() > 20000) gLog.erase(gLog.begin(), gLog.begin() + 5000); gLog.push_back(s); }
 static void Begin(int i, const std::string& note = "") { std::lock_guard<std::mutex> g(gMu); auto& s = gStep[i]; s.state = RUNNING; s.part = 0; s.note = note; s.began = Now(); }
@@ -58,6 +60,17 @@ static bool Check() {
         FILE* f = _wfopen((gFrom + L"\\setup_test.tmp").c_str(), L"wb"); if (!f) return Fail(S_CHECK, "This folder can't be written to.", "Extract the zip to a normal folder such as Downloads. Don't start it from inside the zip."); fclose(f); DeleteFileW((gFrom + L"\\setup_test.tmp").c_str());
     } else for (auto f : {kExe, kDll}) if (!IsFile(gFrom + L"\\" + f)) return Fail(S_CHECK, Narrow(f) + " is not in this folder.", f == kDll ? "Antivirus software often removes files that load into a game. \"Build and install\" makes a new one from the source code on your PC." : "Extract the whole zip again and start Install.exe from the extracted folder.");
     End(S_CHECK, DONE, gBuild ? (gTools.empty() ? "ready to build" : "compilers from an earlier version found") : "all files are here"); return true;
+}
+
+// ---- the option to stay up to date: a line in the settings of the Live Editor
+static bool KeepIn(const std::wstring& folder) { const std::string s = "\n" + upd::ReadAll(folder + L"\\settings.txt"); return s.find("\nautoupdate 1") != std::string::npos; }
+static void SetKeep() {
+    const std::wstring p = gTo + L"\\settings.txt"; std::string s = upd::ReadAll(p), o; for (size_t i = 0; i < s.size();) { size_t e = s.find('\n', i); if (e == std::string::npos) e = s.size(); if (s.compare(i, 11, "autoupdate ") && e > i) o += s.substr(i, e - i) + "\n"; i = e + 1; }
+    if (gKeep || !s.empty()) upd::WriteAll(p, o + (gKeep ? "autoupdate 1\n" : "autoupdate 0\n")); if (!gNewer.empty()) upd::WriteAll(gTo + L"\\last_update.txt", gNewer);
+}
+static void Newest() {   // never a reason to stop: without GitHub it installs what is here
+    typedef upd::Updater U; Begin(S_UPDATE, "asking GitHub"); static U u; u.start(L"", ""); while (u.busy()) { Sleep(40); if (u.state == U::LOADING) Note(S_UPDATE, u.percent / 100.f, "downloading version " + u.tag() + Fmt(", %d%%", u.percent.load())); }
+    if (u.state == U::LOADED) { gFiles = u.folder(); gNewer = u.tag(); Log("Version " + gNewer + " from GitHub"); End(S_UPDATE, DONE, "version " + gNewer); } else if (u.state == U::NEWEST) End(S_UPDATE, DONE, "this is the newest one"); else { Log("GitHub: " + u.error()); End(S_UPDATE, SKIPPED, "no answer from GitHub, using the files here"); }
 }
 
 // ---- steps 2 to 5: build.bat
@@ -105,14 +118,15 @@ static bool PutFolder(const std::wstring& from, const std::wstring& to, std::str
     do { if (f.cFileName[0] == L'.') continue; const std::wstring a = from + L"\\" + f.cFileName, b = to + L"\\" + f.cFileName; if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ok = PutFolder(a, b, why, n); else { ok = Put(a, b, why); ++n; } } while (ok && FindNextFileW(h, &f)); FindClose(h); return ok;
 }
 static bool Copy() {
-    Begin(S_COPY); if (!_wcsicmp(gFrom.c_str(), gTo.c_str())) { End(S_COPY, SKIPPED, "stays in this folder"); return true; }
+    Begin(S_COPY); if (!_wcsicmp(gFiles.c_str(), gTo.c_str())) { SetKeep(); End(S_COPY, SKIPPED, "stays in this folder"); return true; }
     if (SHCreateDirectoryExW(nullptr, gTo.c_str(), nullptr) && !IsFolder(gTo)) return Fail(S_COPY, "Could not make the folder " + Narrow(gTo), "Choose another folder.");
     std::string why; int n = 0;
-    for (auto f : {kExe, kDll, L"README.md"}) { if (!IsFile(gFrom + L"\\" + f)) continue; Note(S_COPY, n / 12.f, Narrow(f)); if (!Put(gFrom + L"\\" + f, gTo + L"\\" + f, why)) return Fail(S_COPY, why, "Close the Live Editor and the game, then press Try again."); ++n; }
-    if (!PutFolder(gFrom + L"\\docs", gTo + L"\\docs", why, n)) return Fail(S_COPY, why);
+    for (auto f : {kExe, kDll, L"README.md"}) { if (!IsFile(gFiles + L"\\" + f)) continue; Note(S_COPY, n / 12.f, Narrow(f)); if (!Put(gFiles + L"\\" + f, gTo + L"\\" + f, why)) return Fail(S_COPY, why, "Close the Live Editor and the game, then press Try again."); ++n; }
+    if (!PutFolder((IsFolder(gFiles + L"\\docs") ? gFiles : gFrom) + L"\\docs", gTo + L"\\docs", why, n)) return Fail(S_COPY, why);
     // settings of an earlier version, only where there are none yet
     int kept = 0; std::vector<std::wstring> before{gFrom}; for (auto& d : Folders(Parent(gFrom))) if (IsFile(d + L"\\SWMemDebugger.exe") || IsFile(d + L"\\" + kExe)) before.push_back(d);
     for (auto f : {L"settings.txt", L"http_listeners.txt", L"function_names.txt", L"overlay_manual.txt", L"game_folder.txt", L"workshop_names.txt"}) if (!IsFile(gTo + L"\\" + f)) for (auto& d : before) if (_wcsicmp(d.c_str(), gTo.c_str()) && CopyFileW((d + L"\\" + f).c_str(), (gTo + L"\\" + f).c_str(), TRUE)) { ++kept; Log("Kept " + Narrow(f) + " from " + Narrow(d)); break; }
+    SetKeep();
     Log(Fmt("%d files copied to ", n) + Narrow(gTo)); End(S_COPY, DONE, Fmt("%d files%s", n, kept ? ", your old settings came along" : "")); return true;
 }
 
@@ -133,15 +147,15 @@ static bool Running(const wchar_t* exe, const wchar_t* module) {
 }
 static void StartApp() { ShellExecuteW(nullptr, L"open", (gTo + L"\\" + kExe).c_str(), nullptr, gTo.c_str(), SW_SHOWNORMAL); }
 static void Work() {
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); bool ok = Check(); if (ok && gBuild) ok = Build(); if (ok) ok = Copy(); if (ok) ok = Links();
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); bool ok = Check(); gFiles = gFrom; gNewer.clear(); if (ok && gKeep && !gBuild) Newest(); if (ok && gBuild) ok = Build(); if (ok) ok = Copy(); if (ok) ok = Links();
     if (ok) { { std::lock_guard<std::mutex> g(gMu); gHint = Running(L"stormworks64.exe", kDll) ? "The game is running with the overlay it loaded earlier. Restart the game to get the new one." : Running(kExe, nullptr) || Running(L"SWMemDebugger.exe", nullptr) ? "The Live Editor was still open. Close the old window, it is the earlier version." : ""; } gDone = true; if (gStart) StartApp(); }
     CoUninitialize(); gBusy = false;
 }
 static void Go(bool build) {
-    if (gBusy) return; if (gThread.joinable()) gThread.join(); gBuild = build; gDone = gStop = false; { std::lock_guard<std::mutex> g(gMu); gError.clear(); gHint.clear(); gLog.clear(); for (int i = 0; i < S_N; ++i) { gStep[i].state = WAITING; gStep[i].part = 0; gStep[i].note.clear(); gStep[i].took = 0; gStep[i].used = build || i < S_GCC || i > S_APP; } } gBusy = true; gThread = std::thread(Work);
+    if (gBusy) return; if (gThread.joinable()) gThread.join(); gBuild = build; gDone = gStop = false; { std::lock_guard<std::mutex> g(gMu); gError.clear(); gHint.clear(); gLog.clear(); for (int i = 0; i < S_N; ++i) { gStep[i].state = WAITING; gStep[i].part = 0; gStep[i].note.clear(); gStep[i].took = 0; gStep[i].used = i == S_UPDATE ? gKeep && !build : build || i < S_GCC || i > S_APP; } } gBusy = true; gThread = std::thread(Work);
 }
 static std::string Remove() {   // what was copied, and nothing else: settings and exports stay
-    int n = 0; for (bool d : {true, false}) DeleteFileW(LinkAt(d).c_str()); std::vector<std::wstring> l; for (auto f : {kExe, kDll, L"README.md"}) { l.push_back(gTo + L"\\" + f); l.push_back(gTo + L"\\" + f + L".old"); }
+    int n = 0; for (bool d : {true, false}) DeleteFileW(LinkAt(d).c_str()); std::vector<std::wstring> l; l.push_back(gTo + L"\\last_update.txt"); for (auto f : {kExe, kDll, L"README.md"}) { l.push_back(gTo + L"\\" + f); l.push_back(gTo + L"\\" + f + L".old"); }
     for (auto dir : {L"\\docs\\images", L"\\docs"}) { WIN32_FIND_DATAW f; HANDLE h = FindFirstFileW((gFrom + dir + L"\\*").c_str(), &f); if (h != INVALID_HANDLE_VALUE) { do if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) l.push_back(gTo + dir + L"\\" + f.cFileName); while (FindNextFileW(h, &f)); FindClose(h); } }
     bool all = true; for (auto& f : l) if (IsFile(f)) { if (DeleteFileW(f.c_str())) ++n; else all = false; } for (auto dir : {L"\\docs\\images", L"\\docs", L""}) RemoveDirectoryW((gTo + dir).c_str());
     return !all ? "Some files are in use. Close the Live Editor and the game, then remove it again." : IsFolder(gTo) ? "Removed. Your settings are still in the folder." : Fmt("Removed, %d files.", n);
@@ -178,11 +192,12 @@ static std::string TimeText(double t) { return t < 1 ? "" : t < 60 ? Fmt("%.0f s
 static void Frame() {
     const ImGuiViewport* vp = ImGui::GetMainViewport(); ImGui::SetNextWindowPos(vp->WorkPos); ImGui::SetNextWindowSize(vp->WorkSize); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * gScale, 20 * gScale)); ImGui::Begin("s", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings); ImGui::PopStyleVar();
     const float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x; static bool details = false; static std::string removed; const bool begun = gBusy || gDone || gStep[0].state != WAITING; static bool installed = IsFile(gTo + L"\\" + kExe);
-    ImGui::PushFont(gHead); ImGui::TextUnformatted("SWQoL + Memory Live Editor"); ImGui::PopFont(); ImGui::TextColored(cDim, "Live editor and in-game overlay for Stormworks v1.15.33"); ImGui::Dummy(ImVec2(0, fs * .4f));
+    ImGui::PushFont(gHead); ImGui::TextUnformatted("SWQoL + Memory Live Editor"); ImGui::PopFont(); ImGui::TextColored(cDim, "Version " APP_VERSION ", for Stormworks v1.15.33"); ImGui::Dummy(ImVec2(0, fs * .4f));
     if (!begun) {
         const float half = (w - fs * .8f) / 2; if (Big("i", installed ? "Update" : "Install", "Uses the finished files in this folder. Takes a second.", true, half)) Go(false); ImGui::SameLine(0, fs * .8f); if (Big("b", "Build and install", "Compiles the source code on this PC. The first time takes 5 to 15 minutes and 3 GB.", false, half)) Go(true);
-        ImGui::Dummy(ImVec2(0, fs * .5f)); ImGui::TextColored(cDim, "Into"); ImGui::SameLine(); std::string t = Narrow(gTo); while (ImGui::CalcTextSize(t.c_str()).x > w - fs * 9 && t.size() > 8) t = "..." + t.substr(8); ImGui::TextUnformatted(t.c_str()); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Narrow(gTo).c_str()); ImGui::SameLine(); if (ImGui::SmallButton("Change...")) { Choose(); installed = IsFile(gTo + L"\\" + kExe); }
+        ImGui::Dummy(ImVec2(0, fs * .5f)); ImGui::TextColored(cDim, "Into"); ImGui::SameLine(); std::string t = Narrow(gTo); while (ImGui::CalcTextSize(t.c_str()).x > w - fs * 9 && t.size() > 8) t = "..." + t.substr(8); ImGui::TextUnformatted(t.c_str()); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Narrow(gTo).c_str()); ImGui::SameLine(); if (ImGui::SmallButton("Change...")) { Choose(); installed = IsFile(gTo + L"\\" + kExe); if (installed) gKeep = KeepIn(gTo); }
         ImGui::Checkbox("Shortcut on the desktop", &gDesk); ImGui::SameLine(0, fs); ImGui::Checkbox("In the start menu", &gMenu); ImGui::SameLine(0, fs); ImGui::Checkbox("Start it when done", &gStart);
+        ImGui::Checkbox("Update by itself from GitHub", &gKeep); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the newest release from GitHub now, and looks for a newer one\nevery time the Live Editor starts. You can switch it off in its settings.\n\ngithub.com/" APP_REPO);
         ImGui::Dummy(ImVec2(0, fs * .4f)); ImGui::PushStyleColor(ImGuiCol_Text, cDim); ImGui::PushTextWrapPos(0); ImGui::Bullet(); ImGui::SameLine(); ImGui::TextUnformatted("No administrator rights, nothing goes into the game's folder."); ImGui::Bullet(); ImGui::SameLine(); ImGui::TextUnformatted("Settings of an earlier version are kept."); ImGui::Bullet(); ImGui::SameLine(); ImGui::TextUnformatted("The compilers go into the \"tools\" folder here. Nothing is installed in Windows."); ImGui::PopTextWrapPos(); ImGui::PopStyleColor();
         if (installed) { ImGui::Dummy(ImVec2(0, fs * .4f)); ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0)); if (ImGui::Button("Remove it from this PC")) ImGui::OpenPopup("rm"); ImGui::PopStyleColor(); if (ImGui::BeginPopup("rm")) { ImGui::TextUnformatted("Removes the program and its shortcuts. Your settings stay."); if (ImGui::Button("Remove")) { removed = Remove(); installed = IsFile(gTo + L"\\" + kExe); ImGui::CloseCurrentPopup(); } ImGui::EndPopup(); } }
         if (!removed.empty()) ImGui::TextColored(cWarn, "%s", removed.c_str()); ImGui::End(); return;
@@ -217,6 +232,7 @@ static void Look() {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); wchar_t me[32768]; GetModuleFileNameW(nullptr, me, 32768); gFrom = Parent(me); gTo = Known(FOLDERID_LocalAppData) + L"\\Programs\\" + kApp; int argc = 0, now = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; i < argc; ++i) { if (!wcscmp(argv[i], L"--install")) now = 1; if (!wcscmp(argv[i], L"--build")) now = 2; if (!wcscmp(argv[i], L"--to") && i + 1 < argc) gTo = argv[++i]; if (!wcscmp(argv[i], L"--no-start")) gStart = false; }
+    gKeep = KeepIn(gTo);
     // Everything the build starts ends with this window.
     gJob = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{}; li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE; SetInformationJobObject(gJob, JobObjectExtendedLimitInformation, &li, sizeof li);
     ImGui_ImplWin32_EnableDpiAwareness(); gScale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY)); WNDCLASSEXW wc = {sizeof wc, CS_CLASSDC, WndProc, 0, 0, inst, LoadIconW(inst, MAKEINTRESOURCEW(1)), LoadCursor(nullptr, IDC_ARROW), nullptr, nullptr, L"SWLiveEditorSetup", nullptr}; RegisterClassExW(&wc);

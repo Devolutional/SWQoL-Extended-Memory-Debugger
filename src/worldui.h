@@ -233,6 +233,7 @@ static struct {
     char find[64] = "";
     int list = 0;
     u64 scene = 0;
+    bool threeD = true; double height = 0;   // height: of the last thing the map was centred on
 } M;
 static P3 MenuAt;
 static bool OnMoon(const P3& p) { return p.x > 156000; }  // the game keeps the moon 200 km east of the world
@@ -246,7 +247,7 @@ static ImU32 ObjColor(const WObj& o, const Ref& y) {
 static void SelectMap(int kind, u64 key, const P3* center) {
     M.sel = kind; M.key = key;
     if (kind == SEL_OBJ && gWorld) for (auto& o : gWorld->objs) if (o.addr == key && o.person()) gNpc.sel = o.id;
-    if (center) { M.grid = OnMoon(*center); M.cx = center->x; M.cz = center->z; M.mpp = std::min(M.mpp, 4.0); }
+    if (center) { M.grid = OnMoon(*center); M.cx = center->x; M.cz = center->z; M.height = center->y; M.mpp = std::min(M.mpp, M.threeD ? .15 : 4.0); }
 }
 static void ShowOnMap(int kind, u64 key, const P3& p) { SelectMap(kind, key, &p); S.gotoTab = TAB_WORLD; }
 
@@ -256,7 +257,7 @@ static void Place(const P3& p, const Ref& y) {
     if (M.marker) KV("From marker", Fmt("%s, bearing %.0f°", Metres(Dist(M.mark, p)).c_str(), Bearing(M.mark, p)));
 }
 static void PlaceButtons(const P3& p, u64 mem) {
-    if (ImGui::SmallButton("Centre")) { M.cx = p.x; M.cz = p.z; }
+    if (ImGui::SmallButton("Centre")) { M.cx = p.x; M.cz = p.z; M.height = p.y; }
     ImGui::SameLine(); if (ImGui::SmallButton("Copy x, y, z")) Copy(Fmt("%.2f, %.2f, %.2f", p.x, p.y, p.z));
     ImGui::SameLine(); if (ImGui::SmallButton("Lua")) Copy(LuaPos(p));
     Tip("Copies the position as matrix.translation(x, y, z) for addon scripts.");
@@ -302,6 +303,7 @@ static void VehDetails(const World& w, const WVeh& v, const Ref& y) {
     ImGui::BeginDisabled(!v.loaded);
     if (ImGui::SmallButton("Open its blocks")) Goto(v);
     ImGui::EndDisabled();
+    ImGui::SameLine(); if (ImGui::SmallButton("Save")) ImGui::OpenPopup("savev"); if (ImGui::BeginPopup("savev")) { SaveMenu(v.id, v.title(), v.loaded); ImGui::EndPopup(); }
     ImGui::SameLine();
     bool m = y.owns(v.id);
     if (ImGui::SmallButton(m ? "Not mine" : "Mark as mine")) { if (m) { gYou.notMine.insert(v.id); gYou.star.erase(v.id); } else { gYou.star.insert(v.id); gYou.notMine.erase(v.id); } }
@@ -430,10 +432,11 @@ static void MapSide(const World& w, const Ref& y) {
             ImGui::EndTable();
         }
     }
-    if (!any) { ImGui::TextColored(cDim, "Details"); ImGui::TextWrapped("Click anything on the map or in the list. Right-click the map for a marker and coordinates."); if (M.sel != SEL_NONE && M.sel != SEL_TILE) ImGui::TextColored(cDim, "The last selection no longer exists."); }
+    if (!any) { ImGui::TextColored(cDim, "Nothing selected"); if (M.sel != SEL_NONE && M.sel != SEL_TILE) ImGui::TextColored(cDim, "The last selection no longer exists."); }
     ImGui::EndChild();
 }
 
+static void MapMenu();
 static ImU32 SkyColor(int mode, const Weather& k) {
     if (mode == 1) { float f = std::min(1.f, k.speed / 40); return IM_COL32(60 + (int)(195 * f), (int)(200 - 120 * f), 255 - (int)(200 * f), 30 + (int)(130 * f)); }
     if (mode == 2) return IM_COL32(60, 110, 255, (int)(170 * k.rain));
@@ -615,6 +618,10 @@ static void MapView(const World& w, const Ref& y) {
         if (ImGui::IsMouseReleased(ImGuiMouseButton_Right)) { MenuAt = best.kind ? best.p : q; ImGui::OpenPopup("mapmenu"); }
     }
     dl->PopClipRect();
+    MapMenu();
+}
+#include "map3dui.h"
+static void MapMenu() {
     if (ImGui::BeginPopup("mapmenu")) {
         ImGui::TextColored(cDim, "%.1f, %.1f, %.1f", MenuAt.x, MenuAt.y, MenuAt.z);
         if (ImGui::MenuItem("Put marker here")) { M.marker = true; M.mark = MenuAt; }
@@ -648,9 +655,11 @@ static void TabWorld() {
     ImGui::Text("Seed %u", w.seed); if (ImGui::IsItemClicked()) Copy(std::to_string(w.seed)); Tip("Click to copy.");
     ImGui::SameLine(); ImGui::TextColored(cDim, "%s, %.0f ticks/s", ClockText(w).c_str(), Tps());
     ImGui::SameLine(); YouPicker(w, y);
+    ImGui::SameLine(); if (ImGui::RadioButton("Map", !M.threeD)) M.threeD = false; Tip("The flat map, from above."); ImGui::SameLine(); if (ImGui::RadioButton("3D", M.threeD)) M.threeD = true; Tip("The world in 3D: the land and buildings, and every vehicle and person at its real size.\nDrag to turn, right-drag to move, Shift + right-drag for up and down, wheel to zoom, double-click to go there.");
     ImGui::SameLine(); if (ImGui::Button("Layers")) ImGui::OpenPopup("layers");
     if (ImGui::BeginPopup("layers")) {
         ImGui::Checkbox("Land", &M.tiles); ImGui::Checkbox("Grid", &M.lines); ImGui::Checkbox("Tile names", &M.names); ImGui::Checkbox("Labels", &M.labels);
+        if (M.threeD) { ImGui::Checkbox("Buildings", &W3.buildings); Tip("Buildings, docks and roads on the land nearby."); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9); ImGui::SliderFloat("##reach", &W3.reach, 2, 40, "Land up to %.0f km"); Tip("How far away land is drawn. More takes longer to load."); }
         ImGui::Separator();
         ImGui::Checkbox("Vehicles", &M.vehs); ImGui::Checkbox("Players", &M.players); ImGui::Checkbox("NPCs", &M.npcs); ImGui::Checkbox("Animals and creatures", &M.animals); ImGui::Checkbox("Objects and fires", &M.items);
         ImGui::Checkbox(Fmt("Loot spots (%d)", w.props ? (int)w.props->size() : 0).c_str(), &M.loot);
@@ -662,7 +671,7 @@ static void TabWorld() {
     static const char* skies[] = {"No weather", "Wind", "Rain", "Fog", "Temperature"};
     ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.5f); ImGui::Combo("##sky", &M.sky, skies, 5);
     ImGui::SameLine(); ImGui::Checkbox("Follow", &M.follow); Tip("Keeps the selected vehicle or object in the middle, or you if nothing is selected.");
-    ImGui::SameLine(); if (ImGui::Button("Me") && y.ok) { M.cx = y.pos.x; M.cz = y.pos.z; M.grid = OnMoon(y.pos); }
+    ImGui::SameLine(); if (ImGui::Button("Me") && y.ok) { M.cx = y.pos.x; M.cz = y.pos.z; M.height = y.pos.y; M.grid = OnMoon(y.pos); if (M.threeD) M.mpp = std::min(M.mpp, .1); }
     ImGui::SameLine(); if (ImGui::Button("All")) {
         double a = 1e9, b = -1e9, c = 1e9, d = -1e9;
         if (w.tiles) for (auto& t : *w.tiles) if (t.grid == M.grid) { a = std::min(a, (double)t.x); b = std::max(b, (double)t.x); c = std::min(c, (double)t.z); d = std::max(d, (double)t.z); }
@@ -673,7 +682,7 @@ static void TabWorld() {
     if (moon) { ImGui::SameLine(); if (ImGui::Button(M.grid ? "Earth" : "Moon")) M.grid ^= 1; }
     if (w.joined && (w.hidePlayers || w.hideVehicles)) ImGui::TextColored(cWarn, "You are on somebody else's server. Its map hides other %s, so here they show only within 100 m of you.", w.hidePlayers && w.hideVehicles ? "players and vehicles" : w.hidePlayers ? "players" : "vehicles");
     float side = ImGui::GetFontSize() * 20;
-    ImGui::BeginChild("wmap", ImVec2(ImGui::GetContentRegionAvail().x - side - ImGui::GetStyle().ItemSpacing.x, 0)); MapView(w, y); ImGui::EndChild();
+    ImGui::BeginChild("wmap", ImVec2(ImGui::GetContentRegionAvail().x - side - ImGui::GetStyle().ItemSpacing.x, 0)); if (M.threeD) MapView3D(w, y); else MapView(w, y); ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("wside"); MapSide(w, y); ImGui::EndChild();
 }
@@ -809,7 +818,7 @@ static void TabNpcs() {
     const bool tabs = ImGui::BeginTabBar("nt");
     if (tabs && ImGui::BeginTabItem("Change")) {
         if (chosen) { ImGui::TextUnformatted(chosen->title().c_str()); ImGui::SameLine(); if (ImGui::SmallButton("Show on map")) ShowOnMap(SEL_OBJ, chosen->addr, chosen->pos); SeatLinks(w, *chosen); NpcEdit(w, *chosen, y); }
-        else ImGui::TextColored(cDim, "Click an NPC in the list to change its state, health, target and more.");
+        else ImGui::TextColored(cDim, "No NPC selected");
         ImGui::EndTabItem();
     }
     if (tabs && ImGui::BeginTabItem("Behavior")) {

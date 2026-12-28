@@ -4,7 +4,7 @@
 #include "vfile.h"
 #include "spawn.h"
 
-static Library gLib; static Places gPlaces; static std::string gGameKnown; static HWND gWindow; static SpawnTool gSpawn;
+static HWND gWindow; static SpawnTool gSpawn;
 static std::vector<std::string> gDropped;   // files dragged onto the window
 
 static int GrowText(ImGuiInputTextCallbackData* d) { if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) { auto* s = (std::string*)d->UserData; s->resize(d->BufTextLen); d->Buf = &(*s)[0]; } return 0; }

@@ -2,7 +2,7 @@
 #pragma once
 
 // ---- settings, kept in settings.txt next to the exe
-static struct Prefs { int accent = 0, scale = 100; bool narrow = false, inspector = true; } PF;
+static struct Prefs { int accent = 0, scale = 100; bool narrow = false, inspector = true, update = false; } PF;
 static float gDpi = 1; static bool gRestyle = false;
 struct AccentDef { const char* name; float r, g, b; };
 static const AccentDef kAccents[] = {{"Blue", 0.43f, 0.69f, 1.0f}, {"Orange", 1.0f, 0.58f, 0.28f}, {"Teal", 0.28f, 0.83f, 0.78f}, {"Violet", 0.70f, 0.58f, 1.0f}, {"Red", 1.0f, 0.45f, 0.45f}, {"Gray", 0.78f, 0.81f, 0.85f}};
@@ -10,10 +10,32 @@ static std::wstring PrefsPath() { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullpt
 static void LoadPrefs() {
     FILE* f = _wfopen(PrefsPath().c_str(), L"rb"); if (!f) return;
     char k[32]; int v;
-    while (fscanf(f, "%31s %d", k, &v) == 2) { std::string s = k; if (s == "accent") PF.accent = std::clamp(v, 0, (int)IM_ARRAYSIZE(kAccents) - 1); if (s == "scale") PF.scale = std::clamp(v, 80, 160); if (s == "narrow") PF.narrow = v; if (s == "inspector") PF.inspector = v; if (s == "rate") W.rateHz = std::clamp(v, 1, 60); }
+    while (fscanf(f, "%31s %d", k, &v) == 2) { std::string s = k; if (s == "accent") PF.accent = std::clamp(v, 0, (int)IM_ARRAYSIZE(kAccents) - 1); if (s == "scale") PF.scale = std::clamp(v, 80, 160); if (s == "narrow") PF.narrow = v; if (s == "inspector") PF.inspector = v; if (s == "autoupdate") PF.update = v; if (s == "rate") W.rateHz = std::clamp(v, 1, 60); }
     fclose(f);
 }
-static void SavePrefs() { if (FILE* f = _wfopen(PrefsPath().c_str(), L"wb")) { fprintf(f, "accent %d\nscale %d\nnarrow %d\ninspector %d\nrate %d\n", PF.accent, PF.scale, PF.narrow, PF.inspector, W.rateHz.load()); fclose(f); } }
+static void SavePrefs() { if (FILE* f = _wfopen(PrefsPath().c_str(), L"wb")) { fprintf(f, "accent %d\nscale %d\nnarrow %d\ninspector %d\nrate %d\nautoupdate %d\n", PF.accent, PF.scale, PF.narrow, PF.inspector, W.rateHz.load(), PF.update); fclose(f); } }
+
+// ---- updates from GitHub, off unless switched on in the settings or in Install.exe
+static upd::Updater gUpdate; static bool gRestart = false;
+static std::wstring HomeFolder() { const std::wstring p = PrefsPath(); return p.substr(0, p.find_last_of(L'\\')); }
+static std::wstring LastUpdatePath() { return HomeFolder() + L"\\last_update.txt"; }
+static void UpdateNow() { gUpdate.start(HomeFolder(), ""); }
+static void UpdateStart() { upd::Tidy(HomeFolder()); if (PF.update) { std::string last = upd::ReadAll(LastUpdatePath()); while (!last.empty() && isspace((unsigned char)last.back())) last.pop_back(); gUpdate.start(HomeFolder(), last); } }
+static void UpdateTick() {   // every frame
+    static int was = upd::Updater::IDLE; const int now = gUpdate.state; if (now == was) return; was = now;
+    if (now == upd::Updater::INSTALLED) { upd::WriteAll(LastUpdatePath(), gUpdate.tag()); Toast("Version " + gUpdate.tag() + " is installed. Restart to use it."); }
+}
+static void UpdateRestart() { if (BU.open && BU.f.dirty) { Toast("Save or close the file in the block editor first"); return; } gRestart = true; PostMessageW(gWindow, WM_CLOSE, 0, 0); }
+static void UpdateSettings() {
+    typedef upd::Updater U; const float fs = ImGui::GetFontSize(); const int st = gUpdate.state; ImGui::Separator(); ImGui::TextColored(cDim, "Version " APP_VERSION);
+    if (ImGui::Checkbox("Update by itself from GitHub", &PF.update)) { SavePrefs(); if (PF.update && !gUpdate.busy() && st != U::INSTALLED) UpdateNow(); }
+    Tip("Off: it never goes online for this.\nOn: at every start it looks for a newer release on github.com/" APP_REPO ", downloads it, checks it and puts it in place. It is used from the next start on.");
+    if (st == U::INSTALLED) { if (ImGui::Button("Restart now", ImVec2(fs * 12, 0))) UpdateRestart(); }
+    else if (st == U::FOUND) { if (ImGui::Button(("Update to " + gUpdate.tag()).c_str(), ImVec2(fs * 12, 0))) UpdateNow(); }
+    else { ImGui::BeginDisabled(gUpdate.busy()); if (ImGui::Button("Look for an update", ImVec2(fs * 12, 0))) gUpdate.start(HomeFolder(), "", true); ImGui::EndDisabled(); }
+    const std::string t = gUpdate.tag(), say = st == U::LOOKING ? "Looking..." : st == U::NEWEST ? "You have the newest version (" + t + " on GitHub)" : st == U::FOUND ? "Version " + t + " is there" : st == U::LOADING ? Fmt("Downloading %s, %d%%", t.c_str(), gUpdate.percent.load()) : st == U::INSTALLED ? "Version " + t + " is installed" : st == U::FAILED ? gUpdate.error() : "";
+    if (!say.empty()) { ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fs * 14); ImGui::TextColored(st == U::FAILED ? cWarn : cDim, "%s", say.c_str()); ImGui::PopTextWrapPos(); }
+}
 
 // ---- look
 static void Theme(float scale) {
@@ -128,7 +150,7 @@ static void Sidebar(float w, bool narrow) {
             if (on || h) nl->AddRectFilled(q, e, ImGui::GetColorU32(on ? ImGuiCol_Header : ImGuiCol_FrameBg), 5);
             const ImU32 col = ImGui::GetColorU32(on ? ImVec4(1, 1, 1, 1) : h ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : ImVec4(0.72f, 0.75f, 0.79f, 1));
             const float is = fs * 0.95f; Icon(nl, pg.icon, ImVec2(narrow ? (q.x + e.x - is) / 2 : q.x + fs * 0.45f, q.y + (row - is) / 2), is, on ? ImGui::GetColorU32(cAccent) : col);
-            if (!narrow) nl->AddText(ImVec2(q.x + fs * 1.95f, q.y + (row - fs) / 2), col, pg.name); else Tip("%s", pg.name);
+            if (!narrow) nl->AddText(ImVec2(q.x + fs * 1.95f, q.y + (row - fs) / 2), col, pg.name); if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) Tip("%s%s%s", narrow ? pg.name : "", narrow ? "\n" : "", About(pg.id));
             if (pg.id == TAB_PROBLEMS && bad) { std::string n = Fmt("%d", bad); ImVec2 t = ImGui::CalcTextSize(n.c_str()); if (narrow) nl->AddCircleFilled(ImVec2(e.x - 5, q.y + 7), 3.5f, ImGui::GetColorU32(cBad)); else nl->AddText(ImVec2(e.x - t.x - fs * 0.5f, q.y + (row - fs) / 2), ImGui::GetColorU32(cBad), n.c_str()); }
             if (pg.id == TAB_CALLS && Tr.on()) nl->AddCircleFilled(ImVec2(e.x - fs * 0.7f, q.y + row / 2), fs * 0.24f, ImGui::GetColorU32(cBad));
             ImGui::PopID();
@@ -163,6 +185,7 @@ static void Sidebar(float w, bool narrow) {
         ImGui::TextColored(cDim, "Values per second"); int hz = W.rateHz; ImGui::SetNextItemWidth(fs * 12); if (ImGui::SliderInt("##hz", &hz, 1, 60, "%d")) W.rateHz = hz; if (ImGui::IsItemDeactivatedAfterEdit()) SavePrefs(); Tip("How often live values are read. The last read took %.1f ms.", S.live.readMs);
         if (!W.direct) { ImGui::TextColored(cDim, "Look for new vehicles"); int as = W.autoScanSec; ImGui::SetNextItemWidth(fs * 12); if (ImGui::BeginCombo("##auto", as == 0 ? "Never" : as == 120 ? "Every 2 minutes" : Fmt("Every %d seconds", as).c_str())) { for (int v : {0, 10, 30, 120}) if (ImGui::Selectable(v == 0 ? "Never" : v == 120 ? "Every 2 minutes" : Fmt("Every %d seconds", v).c_str(), v == as)) W.autoScanSec = v; ImGui::EndCombo(); } }
         if (ImGui::Checkbox("Small sidebar", &PF.narrow)) SavePrefs();
+        UpdateSettings();
         ImGui::EndPopup();
     }
 }
@@ -190,14 +213,16 @@ static void VehiclePicker(float width) {
 static void Header(const Page& pg) {
     const float fs = ImGui::GetFontSize(); const float x0 = ImGui::GetCursorPosX(), y0 = ImGui::GetCursorPosY();
     if (gHead) ImGui::PushFont(gHead); const float hh = ImGui::GetFontSize(); ImGui::SetCursorPosY(y0 + (ImGui::GetFrameHeight() + 4 - hh) / 2); ImGui::TextUnformatted(pg.name); if (gHead) ImGui::PopFont();
-    const float after = ImGui::GetItemRectSize().x + x0 + fs * 1.4f;
-    if (pg.vehicle && !(pg.id == TAB_MAP && BU.show && BU.open)) { ImGui::SetCursorPos(ImVec2(after, y0)); VehiclePicker(std::clamp(ImGui::GetWindowWidth() * 0.3f, fs * 15, fs * 28)); }
-    const bool file = pg.id == TAB_MAP && BU.show && BU.open, insp = pg.inspector && !file, exp = pg.vehicle && !file; float right = (exp ? fs * 4.6f : 0) + (insp ? fs * 5.8f : 0);
+    const float wide = ImGui::GetItemRectSize().x; { ImGui::SetCursorPos(ImVec2(x0 + wide + fs * .35f, y0 + (ImGui::GetFrameHeight() + 4 - fs) / 2)); const ImVec2 q = ImGui::GetCursorScreenPos(); ImGui::InvisibleButton("about", ImVec2(fs, fs)); const bool h = ImGui::IsItemHovered(); auto* dl = ImGui::GetWindowDrawList(); const ImU32 c = ImGui::GetColorU32(h ? cAccent : cDim); dl->AddCircle(ImVec2(q.x + fs / 2, q.y + fs / 2), fs * .46f, c, 0, 1.2f); const ImVec2 t = ImGui::CalcTextSize("?"); dl->AddText(ImVec2(q.x + (fs - t.x) / 2, q.y + (fs - t.y) / 2), c, "?"); if (h) { ImGui::BeginTooltip(); ImGui::PushTextWrapPos(fs * 28); ImGui::TextUnformatted(About(pg.id)); ImGui::PopTextWrapPos(); ImGui::EndTooltip(); } }
+    const float after = wide + x0 + fs * 2.4f; const bool vehicle = pg.vehicle && (pg.id != TAB_DATA || S.dataVehicle);
+    if (vehicle && !(pg.id == TAB_MAP && BU.show && BU.open)) { ImGui::SetCursorPos(ImVec2(after, y0)); VehiclePicker(std::clamp(ImGui::GetWindowWidth() * 0.3f, fs * 15, fs * 28)); }
+    const bool file = pg.id == TAB_MAP && BU.show && BU.open, insp = pg.inspector && !file, exp = vehicle && !file; float right = (exp ? fs * 4.6f : 0) + (insp ? fs * 5.8f : 0);
     if (!exp) { ImGui::SetCursorPos(ImVec2(x0, y0 + ImGui::GetFrameHeight() + 4 + fs * 0.6f)); return; }
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - right - ImGui::GetStyle().WindowPadding.x, y0 + 2));
     if (ImGui::Button("Export", ImVec2(fs * 4.6f, 0))) ImGui::OpenPopup("exp");
     if (ImGui::BeginPopup("exp")) {
         auto v = S.live.veh;
+        if (v) { SaveMenu(v->id, v->name, true); ImGui::Separator(); }
         ImGui::BeginDisabled(!v || !S.B);
         if (ImGui::MenuItem("Vehicle: everything (JSON)")) SaveFile(Fmt("vehicle-%d-", v->id) + Stamp() + ".json", VehicleJson(*S.B, *v));
         if (ImGui::MenuItem("Vehicle: logic nodes (CSV)")) SaveFile(Fmt("nodes-%d-", v->id) + Stamp() + ".csv", NodesCsv(*v));
@@ -228,6 +253,7 @@ static void StatusBar(float h) {
         else ImGui::TextColored(cWarn, l.shifted ? "Layout adjusted by itself" : "Different game build");
         Tip("Build timestamp %08X. %d of %d sampled block objects are confirmed by the vehicle body that owns them, the rest are leftovers of freed blocks.\n\n%s", S.proc->stamp, l.okBody, l.samples, known ? "The offsets in this tool were checked against this exact build." : "This is not the build the offsets were checked against. Vehicles, blocks and node lists are found again by themselves, but named fields and values may be wrong until the tool is updated. The Classes page reads the new build and stays right.");
     }
+    UpdateTick(); if (gUpdate.state == upd::Updater::INSTALLED) { ImGui::SameLine(0, fs); ImGui::TextColored(cAccent, "Version %s is installed: restart", gUpdate.tag().c_str()); if (ImGui::IsItemClicked()) UpdateRestart(); Tip("Closes this window and opens the new version."); }
     if (Tr.on()) { ImGui::SameLine(0, fs); ImGui::TextColored(cBad, "Recording calls"); if (ImGui::IsItemClicked()) S.gotoTab = TAB_CALLS; }
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(fs * 0.5f, 0)); ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
     ImGui::SetCursorPos(ImVec2(w - fs * 15.4f, ty - 1));

@@ -66,6 +66,12 @@ const ENTITY_PLAYER_MADE: usize = 0xD1;
 const ENTITY_LOADED: usize = 0xE0;
 const PLAYER_STEAM: usize = 0x250;
 const AUTHOR: usize = 0x18;
+/// The game's settings, and the one for endless batteries in them.
+#[cfg(not(feature = "selftest"))]
+const SETTINGS: usize = 0xDD_A8B0;
+#[cfg(feature = "selftest")]
+const SETTINGS: usize = 0xB2_7AF0; // of the server, which the self test runs in
+const ENDLESS_BATTERIES: usize = 0x33;
 const TREE_DISTANCES: usize = 0x1_2060 + 0xB_AFD0;
 const APPLICATION_DATA_VTABLE: usize = 0xBC_3170;
 const DATA_PLAYERS: usize = 0x410;
@@ -671,6 +677,8 @@ impl World {
             })
             .collect::<Option<Vec<_>>>()?;
         let view = View::new(eye, fov, transform, matrices)?;
+        let base = unsafe { GetModuleHandleA(std::ptr::null()) } as usize;
+        let endless = peek::<u8>(base + SETTINGS + ENDLESS_BATTERIES) == Some(1);
         let radars = known
             .radars
             .iter()
@@ -693,6 +701,7 @@ impl World {
                     up,
                     forward,
                     beam,
+                    on: game::radar_on(&peek::<[u8; 4]>, component, definition, endless).unwrap_or(true),
                 })
             })
             .collect();

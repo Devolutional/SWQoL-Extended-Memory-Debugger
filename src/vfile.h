@@ -79,8 +79,9 @@ public:
     static std::string key(const XPtr& c) { return c->get("d", "01_block"); }
     static V3i pos(const XPtr& c) { V3i p; if (auto* q = o(c)) if (auto* v = q->child("vp")) p = {v->integer("x"), v->integer("y"), v->integer("z")}; return p; }
     static void setPos(XNode* ob, V3i p) { XNode* v = ob->need("vp"); v->attr.clear(); const char* n[] = {"x", "y", "z"}; for (int a = 0; a < 3; ++a) if ((&p.x)[a]) v->set(n[a], std::to_string((&p.x)[a])); }
+    // Without "r" a block sits the way the game leaves it out for: this one, not the plain 1,0,0,0,1,0,0,0,1.
     static void rot(const XPtr& c, int r[9]) {
-        static const int one[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; memcpy(r, one, 36); auto* q = o(c); auto* s = q ? q->raw("r") : nullptr; if (!s) return;
+        static const int one[9] = {0, 0, 1, -1, 0, 0, 0, -1, 0}; memcpy(r, one, 36); auto* q = o(c); auto* s = q ? q->raw("r") : nullptr; if (!s) return;
         const char* p = s->c_str(); int v[9]; for (int i = 0; i < 9; ++i) { char* e; v[i] = (int)strtol(p, &e, 10); if (e == p) return; p = *e ? e + 1 : e; } memcpy(r, v, 36);
     }
     static std::string rotText(const int r[9]) { std::string s; for (int i = 0; i < 9; ++i) s += (i ? "," : "") + std::to_string(r[i]); return s; }
@@ -112,7 +113,7 @@ public:
                 auto slot = [&](const std::string& label, V3i p, int mode, int type) { Slot s; s.kind = FileKind(type); s.output = mode == 0; s.exists = true; s.comp = (int)v->comps.size(); s.body = b; s.label = label; s.pos = c.world(flip(mir, p)); s.addr = c.addr + v->slots.size() - c.slot0 + 1; at[{s.pos.x, s.pos.y, s.pos.z, type}].push_back((int)v->slots.size()); v->slots.push_back(s); };
                 if (c.mc >= 0) { if (auto* m = q->child("microprocessor_definition")) if (auto* n = m->child("nodes")) for (auto& e : n->kids) if (auto* w = e->child("node")) { V3i p; if (auto* z = w->child("position")) p = {z->integer("x"), z->integer("y"), z->integer("z")}; slot(w->get("label"), p, w->integer("mode"), w->integer("type")); } }
                 else if (d->shape) for (auto& n : d->shape->nodes) slot(n.label, n.at, n.mode, n.type);
-                c.slotN = (int)v->slots.size() - c.slot0; bd.mass += d->mass; bd.voxels += (int)d->voxels.size(); ++bd.comps; v->comps.push_back(std::move(c));
+                c.slotN = (int)v->slots.size() - c.slot0; bd.mass += CompMass(c, v->mcs); bd.voxels += (int)Footprint(c, v->mcs).size(); ++bd.comps; v->comps.push_back(std::move(c));
             }
             v->mass += bd.mass; v->bodies.push_back(bd);
         }

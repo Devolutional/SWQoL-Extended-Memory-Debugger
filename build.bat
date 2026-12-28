@@ -80,7 +80,7 @@ windres src/app.rc -O coff -o app.res.o
 if errorlevel 1 goto fail
 gcc -c -O2 -w -ffunction-sections -fdata-sections -DZYDIS_STATIC_BUILD -DZYCORE_STATIC_BUILD -Izydis zydis/Zydis.c -o zydis.o
 if errorlevel 1 goto fail
-g++ -std=c++17 -O2 -w -s -municode -mwindows -DNDEBUG -Wl,--gc-sections -DZYDIS_STATIC_BUILD -DZYCORE_STATIC_BUILD -Izydis -Iimgui -Isrc src/main.cpp imgui/imgui.cpp imgui/imgui_draw.cpp imgui/imgui_tables.cpp imgui/imgui_widgets.cpp imgui/imgui_impl_dx11.cpp imgui/imgui_impl_win32.cpp zydis.o app.res.o -o LiveEditor.new.exe -static -ld3d11 -ldxgi -ld3dcompiler_47 -ldwmapi -lgdi32 -limm32 -lpsapi -lshell32 -lole32 -lws2_32 -lcomdlg32 -ladvapi32 -lwinhttp -luuid
+g++ -std=c++17 -O2 -w -s -municode -mwindows -DNDEBUG -Wl,--gc-sections -DZYDIS_STATIC_BUILD -DZYCORE_STATIC_BUILD -Izydis -Iimgui -Isrc src/main.cpp imgui/imgui.cpp imgui/imgui_draw.cpp imgui/imgui_tables.cpp imgui/imgui_widgets.cpp imgui/imgui_impl_dx11.cpp imgui/imgui_impl_win32.cpp imgui/swhook.cpp zydis.o app.res.o -o LiveEditor.new.exe -static -ld3d11 -ldxgi -ld3dcompiler_47 -ldwmapi -lgdi32 -limm32 -lpsapi -lshell32 -lole32 -lws2_32 -lcomdlg32 -ladvapi32 -lwinhttp -luuid
 if errorlevel 1 goto fail
 del app.res.o zydis.o
 call :replace "SWQoL + Memory Live Editor.exe"

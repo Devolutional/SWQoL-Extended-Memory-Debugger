@@ -11,6 +11,16 @@
 
 **Linux:** `build.sh` for the Live Editor and `Install.exe`, `overlay/build-mingw.sh` for the overlay (rename `swqols.dll` to `SWOverlay.dll`). Both need mingw-w64, the overlay also rustup.
 
+## Publishing a new version
+
+The update option looks at the newest release of the repository named in `src/version.h`.
+
+1. Raise `APP_VERSION` in `src/version.h` and build.
+2. Make a release on GitHub. Its tag has to be that same number, such as `2.1`. A tag without a number at the start is not seen as a version.
+3. Attach the finished `.zip` to the release, with `SWQoL + Memory Live Editor.exe` and `SWOverlay.dll` in it. Without a `.zip`, both files are taken from the repository as it is at that tag, so commit them before you make the release.
+
+Drafts and pre-releases are not offered to anybody.
+
 ## Credits and licenses
 
 * **Overlay**: [swQolSuite](https://github.com/PieKing1215/swQolSuite) by PieKing1215, continued by [HvTcCore](https://github.com/HvTcCore/swQolSuite) (v0.2.3-XG.4), with Editor Tools and other changes added. MIT or Apache-2.0, see `overlay/LICENSE-MIT` and `overlay/LICENSE-APACHE`. The list of changes is in `overlay/README.md`. Report problems with this copy to whoever gave it to you, not to the swQolSuite authors.

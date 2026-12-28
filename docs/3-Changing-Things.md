@@ -3,6 +3,7 @@
 [Back to the overview](../README.md) | Previous: [Every section explained](2-Every-Section.md) | Next: [How it works and its limits](4-How-It-Works.md)
 
 * [Building in the block map](#building-in-the-block-map)
+* [Saving a vehicle from the world](#saving-a-vehicle-from-the-world)
 * [Component mods](#component-mods)
 * [Changing the running game](#changing-the-running-game)
 
@@ -36,6 +37,20 @@ For each block:
 **Save** keeps the file as it was in a `.bak` next to it, once per start of the program. Everything the editor does not know is left as it is.
 
 **Spawn in game** puts it 12 m next to you, **Replace in game** spawns it in place of the one you opened. Both work in your own world with at least one addon running. A copy called "LiveEditor ..." goes to your saved vehicles for that, because the game can only spawn from there.
+
+## Saving a vehicle from the world
+
+Any vehicle that is loaded can be written into a vehicle file: one you forgot to save, one an addon spawned, or one in a server you joined.
+
+1. Pick the vehicle on the *Overview* page and press **Save as file...**, or right-click it in the list. On the *World map* it is the *Save* button.
+2. Choose a name. In `data\vehicles`, where the window starts, the game finds it at every workbench.
+
+The game's own function writes it, the one it saves worlds with. So the file has everything: blocks, paint, properties, microcontrollers with their scripts, and wires. Switches and values are as they were at that moment. **Open in the block editor** does the same without a file.
+
+* You have to be in the world, and the vehicle has to be loaded: go near it.
+* Blocks of mods you don't have are missing in it.
+* It works next to mods that change how the game writes vehicles, such as *physics_fixes* of SWML. The vehicle is then written by the game's plain function, without the mod's part in it.
+* The author names are missing: the game drops them when a vehicle spawns. Other people's builds are still theirs, so ask before you share or upload one.
 
 ## Component mods
 
@@ -90,7 +105,7 @@ To change a vehicle for everybody, edit its file in the block map, save it, and 
 
 **Microcontrollers**: click an element. *Inputs and outputs* lists its ports and settings.
 
-* Drag a number, or double-click it to type. Click an on/off to switch it. *Channels* opens the 32 numbers and 32 on/offs of a composite, and each can be set on its own while the others go on.
+* Click a number to type, or drag it. Decimals work everywhere. Click an on/off to switch it. *Channels* opens the 32 numbers and 32 on/offs of a composite, and each can be set on its own while the others go on.
 * What you set is held, and shown in orange, until you press **Let go**. The game applies it at the start of every tick, so nothing in between sees the old value.
 * Changing an output changes what everything wired to it receives. The element still works out its own result, shown under *Value now*.
 * Elements that take something from the vehicle or give something to it work the same way, so you can feed a board test values or drive a node by hand.

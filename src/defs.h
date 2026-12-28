@@ -56,7 +56,8 @@ struct BlockIndex {
     std::string from(const BlockDef& d) const { return d.mod < 0 ? "Stormworks" : mods[d.mod].name; }
 };
 struct BlockShape {  // what a definition says about the space a block takes
-    struct Cell { V3i at; int flags; }; struct Side { V3i at; int side, turn, shape; }; struct Node { std::string label, desc; V3i at; int mode, type; };
+    struct Cell { V3i at; int flags; }; struct Side { V3i at; int side, turn, shape, trans; };   // trans: 1 a shaft, 2 a pipe goes through this face
+    struct Node { std::string label, desc; V3i at; int mode, type; };
     std::map<std::string, std::string> attr; std::vector<Cell> cells; std::vector<Side> sides; std::vector<Node> nodes; int type = 0; float mass = 0; std::string key, name, desc, child;
     XPtr xml;
 };
@@ -94,7 +95,7 @@ public:
         for (const char* n : {"constraint_pos_parent", "force_dir", "dynamic_rotation_axes"}) if (auto* c = x->child(n)) { std::string s; for (auto& a : c->attr) s += " " + a.first + "=\"" + a.second + "\""; r->attr[n] = s; }
         if (auto* t = x->child("tooltip_properties")) r->desc = t->get("description");
         if (auto* l = x->child("voxels")) for (auto& v : l->kids) if (v->tag == "voxel") r->cells.push_back({pos(v->child("position")), v->integer("flags")});
-        if (auto* l = x->child("surfaces")) for (auto& v : l->kids) if (v->tag == "surface") r->sides.push_back({pos(v->child("position")), v->integer("orientation"), v->integer("rotation"), v->integer("shape")});
+        if (auto* l = x->child("surfaces")) for (auto& v : l->kids) if (v->tag == "surface") r->sides.push_back({pos(v->child("position")), v->integer("orientation"), v->integer("rotation"), v->integer("shape"), v->integer("trans_type")});
         if (auto* l = x->child("logic_nodes")) for (auto& v : l->kids) if (v->tag == "logic_node") r->nodes.push_back({v->get("label"), v->get("description"), pos(v->child("position")), v->integer("mode"), v->integer("type")});
         return r;
     }

@@ -144,9 +144,11 @@ inline std::vector<V3i> Footprint(const Comp& c, const std::vector<Mc>& mcs) {
     if (c.mc < 0) return c.def->voxels;
     std::vector<V3i> r;
     const Mc& m = mcs[c.mc];
-    for (int x = 0; x < std::max(1, std::min(m.w, 6)); ++x) for (int z = 0; z < std::max(1, std::min(m.l, 6)); ++z) r.push_back({x, 0, z});
+    for (int x = 0; x < std::max(1, std::min(m.w, 64)); ++x) for (int z = 0; z < std::max(1, std::min(m.l, 64)); ++z) r.push_back({x, 0, z});
     return r;
 }
+// A microcontroller weighs its definition's mass for every block of its board.
+inline float CompMass(const Comp& c, const std::vector<Mc>& mcs) { return c.def ? c.def->mass * (c.mc >= 0 ? (float)Footprint(c, mcs).size() : 1.f) : 0.f; }
 struct Body {
     u64 addr = 0;
     int id = 0, comps = 0, voxels = 0;

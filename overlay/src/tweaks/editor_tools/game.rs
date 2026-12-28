@@ -15,6 +15,7 @@ use winapi::um::winnt::{IMAGE_DOS_HEADER, IMAGE_NT_HEADERS64};
 use super::fields::{Field, Kind, FIELDS};
 use super::xml::{self, Element};
 use super::flight::{self, Door, Fin, Fluid, Geometry, Part, Surface};
+use super::pipes::{self, Plumbing, Port};
 use crate::tweaks::transform_edit::{
     transform_capture::{
         cell, instance_cells, instance_surfaces, occupied_cells, read, rebuild_mesh, relocate, Native, Point, Ring,
@@ -246,6 +247,8 @@ pub struct Component {
 #[derive(Clone, Copy)]
 pub struct Link {
     pub ends: [(Point, usize); 2],
+    /// The component at each end, 0 if there is none.
+    pub owners: [usize; 2],
     pub kind: u32,
 }
 
@@ -304,6 +307,8 @@ pub struct Radar {
     pub up: [f64; 3],
     pub forward: [f64; 3],
     pub beam: Beam,
+    /// Switched on and with power, by the check the game makes before it lets a radar scan.
+    pub on: bool,
 }
 
 impl Radar {
@@ -362,6 +367,8 @@ pub struct Frame {
     pub links: Vec<Link>,
     pub palette: Vec<(Rgb, u32)>,
     pub bodies: usize,
+    /// Dry mass of each body and its center, in voxel coordinates.
+    pub masses: Vec<(f64, [f64; 3])>,
     pub voxels: u64,
     pub mass: f64,
     /// Voxel coordinates.
@@ -522,6 +529,39 @@ unsafe fn geometry(definition: usize, class: &str, game: &Native) -> Geometry {
             .map(|surface| (read(surface, 0), read(surface, 0xC)))
             .collect(),
         open: open_sides(read(definition, game.layout.definition_cells), game),
+        plumbing: plumbing(definition, kind),
+    }
+}
+
+unsafe fn plumbing(definition: usize, kind: i32) -> Plumbing {
+    let nodes: Ring = read(definition, DEFINITION_NODES);
+    let nodes: Vec<usize> = if nodes.valid() { nodes.entries(NODE_STRIDE).collect() } else { Vec::new() };
+    Plumbing {
+        name: text(definition + DEFINITION_NAME),
+        engine: matches!(kind, 5 | 34 | 52 | 53),
+        closed: kind == 5,
+        ports: nodes
+            .into_iter()
+            .filter_map(|node| {
+                let kind = match read::<i32>(node, 0x34) {
+                    2 => pipes::TORQUE,
+                    3 => pipes::FLUID,
+                    _ => return None,
+                };
+                Some(Port { kind, label: text(node), about: text(node + 0x10), cell: read(node, 0x20) })
+            })
+            .collect(),
+        openings: ring_pointers(read(definition, DEFINITION_SURFACES))
+            .into_iter()
+            .map(|surface| (read(surface, 0), read(surface, 0xC), read::<[i32; 2]>(surface, 0x38)))
+            .filter(|(_, side, [shape, link])| (0..6).contains(side) && *shape == 3 && (1..=2).contains(link))
+            .map(|(cell, side, [_, link])| (cell, side, link))
+            .collect(),
+        other: (kind == TYPE_MULTIBODY && !text(definition + DEFINITION_CHILD_NAME).is_empty()).then(|| {
+            let sign = mirror(read(definition, DEFINITION_MIRROR));
+            let child = read::<Point>(definition, DEFINITION_CHILD);
+            std::array::from_fn(|i| child[i] * sign[i])
+        }),
     }
 }
 
@@ -690,6 +730,19 @@ pub fn beam(peek: &dyn Fn(usize) -> Option<[u8; 4]>, component: usize, definitio
     }
 }
 
+/// Whether a radar works right now: not broken, with power, and "Activate" on. The first radars have no such input.
+pub fn radar_on(peek: &dyn Fn(usize) -> Option<[u8; 4]>, component: usize, definition: usize, endless: bool) -> Option<bool> {
+    /// Ticks without electricity until a block stops.
+    const DRY: f64 = 300.;
+    let int = |address: usize| peek(address).map(u32::from_le_bytes);
+    let first = int(definition + DEFINITION_TYPE)? != TYPE_RADAR.unsigned_abs();
+    let electric = component + if first { 0x368 } else { 0x168 };
+    let charge = f32::from_le_bytes(peek(electric + 0x1C)?);
+    let power = endless || (charge > 0. && f64::from(int(electric + 8)?) < DRY);
+    let active = first || int(component + 0x1A8)? & 0xFF != 0;
+    Some(power && active && int(component + 8)? == 0)
+}
+
 /// Right, up and forward of a radar in body space.
 pub fn radar_axes(matrix: Matrix, flags: u8, seeker: bool) -> [[f64; 3]; 3] {
     let sign = mirror(flags).map(f64::from);
@@ -754,12 +807,12 @@ unsafe fn read_links(vehicle: usize, bodies: &[usize], game: &Native) -> Vec<Lin
         return Vec::new();
     }
     ring.entries(LINK_STRIDE)
-        .map(|link| Link {
-            ends: [0, size_of::<Point>()].map(|offset| {
-                let point = read(link, offset);
-                (point, component_at(bodies, point, game).map_or(0, |(body, _)| body))
-            }),
-            kind: read(link, LINK_KIND),
+        .map(|link| {
+            let ends = [0, size_of::<Point>()].map(|offset| {
+                let point: Point = read(link, offset);
+                (point, component_at(bodies, point, game).unwrap_or((0, 0)))
+            });
+            Link { ends: ends.map(|(point, (body, _))| (point, body)), owners: ends.map(|(_, (_, owner))| owner), kind: read(link, LINK_KIND) }
         })
         .collect()
 }
@@ -778,10 +831,12 @@ pub unsafe fn frame(vehicle: usize, game: &Native) -> Frame {
     let mut forms = Vec::new(); // where the geometry of each definition is
     let (mut joints, mut radars) = (Vec::new(), Vec::new());
     let mut boxes = vec![Vec::new(); bodies.len()];
+    let mut centers = Vec::new();
     let peek = |address: usize| Some(read::<[u8; 4]>(address, 0));
 
     for (body_index, &body) in bodies.iter().enumerate() {
         let (mut body_mass, mut parts) = (0f64, Vec::new());
+        let before = moment;
         for address in ring_pointers(read(body, game.layout.components)) {
             let class = class_cache.entry(read(address, 0)).or_insert_with(|| classes(address));
             let id = *index.entry(definition_of(address)).or_insert_with_key(|&key| {
@@ -833,6 +888,7 @@ pub unsafe fn frame(vehicle: usize, game: &Native) -> Frame {
                     pipe: false,
                     openings: Vec::new(),
                     open: Vec::new(),
+                    plumbing: Plumbing::default(),
                 });
             }
             let contents = if matches!(flight.geometry[form].fluid, Fluid::None) {
@@ -859,6 +915,7 @@ pub unsafe fn frame(vehicle: usize, game: &Native) -> Frame {
                     up,
                     forward,
                     beam,
+                    on: true,
                 });
             }
 
@@ -871,6 +928,8 @@ pub unsafe fn frame(vehicle: usize, game: &Native) -> Frame {
                 label,
             });
         }
+        let center = std::array::from_fn(|i| if body_mass > 0. { (moment[i] - before[i]) / body_mass } else { 0. });
+        centers.push((body_mass, center));
         flight.bodies.push((body_mass, parts));
     }
 
@@ -900,6 +959,7 @@ pub unsafe fn frame(vehicle: usize, game: &Native) -> Frame {
         flight,
         links: read_links(vehicle, &bodies, game),
         bodies: bodies.len(),
+        masses: centers,
         components,
         definitions,
         palette,

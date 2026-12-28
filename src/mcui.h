@@ -154,7 +154,7 @@ static void TabMc(const Vehicle& v) {
     if (v.mcs.empty()) { ImGui::TextColored(cDim, "This vehicle has no microcontrollers."); return; }
     if (S.selMc < 0 || S.selMc >= (int)v.mcs.size()) S.selMc = 0;
     const float fs = ImGui::GetFontSize();
-    ImGui::BeginChild("mcl", ImVec2(fs * 11.5f, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
+    ImGui::BeginChild("mcl", ImVec2(fs * 15, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
     for (int i = 0; i < (int)v.mcs.size(); ++i) {
         auto& m = v.mcs[i];
         ImGui::PushID(i);

@@ -27,6 +27,7 @@ static struct BuildUi {
 static u32 PackColor(const float c[3]) { auto q = [](float x) { return (u32)std::max(0.f, std::min(255.f, x * 255 + .5f)); }; return 0xFF000000u | q(c[2]) << 16 | q(c[1]) << 8 | q(c[0]); }
 static const Comp* BuComp(u64 a, int* at = nullptr) { if (BU.v) for (int i = 0; i < (int)BU.v->comps.size(); ++i) if (BU.v->comps[i].addr == a) { if (at) *at = i; return &BU.v->comps[i]; } return nullptr; }
 static bool BuSelected(u64 a) { return std::find(BU.sel.begin(), BU.sel.end(), a) != BU.sel.end(); }
+void BuSelect(u64 a) { BU.sel = {a}; }
 
 // Rebuilds the picture after a change. Blocks that stayed keep their address, so the selection stays too.
 static void BuRefresh() {
@@ -129,7 +130,7 @@ static void BuildFrom(const Vehicle& v) {
     std::vector<std::pair<int, std::string>> hits; const std::string dir = gPlaces.data + "\\vehicles";
     for (auto& e : ListFolder(dir)) { if (e.folder || !EndsWith(e.name, ".xml") || (!name.empty() && _stricmp(BareName(e.name).c_str(), name.c_str()))) continue; VFile f; if (VFile::load(dir + "\\" + e.name, f).empty() && (!name.empty() || f.blocks() == v.comps.size())) hits.push_back({abs((int)f.blocks() - (int)v.comps.size()), dir + "\\" + e.name}); }
     std::sort(hits.begin(), hits.end());
-    if (hits.empty()) { Toast(name.empty() ? "No saved file has as many blocks as this vehicle. Open it on the Files page." : "There is no saved vehicle called \"" + name + "\". Open its file on the Files page."); return; }
+    if (hits.empty()) { SaveVehicle(v.id, name, true); return; }   // not saved here: take it from the world
     BuOpen(hits[0].second); if (!BU.ask) { BU.liveId = v.id; if (hits[0].first) Toast(Fmt("The file has %d blocks more or fewer than the vehicle in the world", hits[0].first)); }
 }
 static void BuInGame(bool replace) {
@@ -144,7 +145,7 @@ static void BuInGame(bool replace) {
 // ---- the panel for the chosen block
 static void BuProps() {
     const float fs = ImGui::GetFontSize(); int at = -1; const Comp* c = BU.sel.empty() ? nullptr : BuComp(BU.sel[0], &at);
-    if (!c) { ImGui::PushStyleColor(ImGuiCol_Text, cDim); ImGui::TextWrapped("Click a block to select it, Ctrl-click for more.\n\nArrow keys, Page Up and Page Down move it. X, Y and Z turn it. Delete removes it.\nCtrl+C, Ctrl+V copy blocks, also between files. Ctrl+Z goes back."); ImGui::PopStyleColor(); return; }
+    if (!c) { ImGui::PushStyleColor(ImGuiCol_Text, cDim); ImGui::TextUnformatted("No block selected"); ImGui::PopStyleColor(); ImGui::Spacing(); if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_SizingFixedFit)) { static const char* const k[][2] = {{"Click", "select"}, {"Ctrl + click", "select more"}, {"Arrows, Page Up/Down", "move"}, {"X  Y  Z", "turn"}, {"Delete", "remove"}, {"Ctrl + C, V", "copy, paste"}, {"Ctrl + Z, Y", "undo, redo"}}; for (auto& q : k) { ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextUnformatted(q[0]); ImGui::TableNextColumn(); ImGui::TextColored(cDim, "%s", q[1]); } ImGui::EndTable(); } ImGui::PushStyleColor(ImGuiCol_Text, cDim); ImGui::PopStyleColor(); return; }
     int b, i; if (!BU.f.find(BU.sel[0], b, i)) return; const XPtr node = BU.f.now.bodies[b][i]; const XNode* o = VFile::o(node); if (!o) { ImGui::TextUnformatted("This block has no data."); return; }
     const BlockDef* d = BU.lib ? BU.lib->find(c->def->key) : nullptr; int same = 0; for (u64 a : BU.sel) { auto* q = BuComp(a); same += q && q->def->key == c->def->key; }
     ImGui::PushFont(gHead); ImGui::TextWrapped("%s", c->title().c_str()); ImGui::PopFont();
@@ -165,7 +166,7 @@ static void BuProps() {
     static std::string hold; static u64 holdOf = 0; static std::string holdKey;   // text being typed
     auto edit = [&](const std::string& id, const std::string& now, float width) -> bool {   // true when done typing, the text is in `hold`
         const bool mine = holdOf == c->addr && holdKey == id; std::string shown = mine ? hold : now; ImGui::SetNextItemWidth(width);
-        const bool enter = InputStr(("##" + id).c_str(), shown, ImGuiInputTextFlags_EnterReturnsTrue); if (ImGui::IsItemActive()) { holdOf = c->addr; holdKey = id; hold = shown; }
+        const bool enter = InputStr(("##" + id).c_str(), shown, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll); if (ImGui::IsItemActive()) { holdOf = c->addr; holdKey = id; hold = shown; }
         const bool done = enter || (ImGui::IsItemDeactivatedAfterEdit()); if (done) hold = shown; if ((done || (mine && !ImGui::IsItemActive()))) { holdOf = 0; } return done && shown != now;
     };
     const float left = fs * 8.5f;
@@ -277,7 +278,7 @@ static void BuildTab() {
     ImGui::SameLine(0, fs); const WVeh* there = BU.liveId >= 0 && gWorld ? gWorld->veh(BU.liveId) : nullptr;
     if (ImGui::Button(there ? "Replace in game" : "Spawn in game")) ImGui::OpenPopup("ingame");
     if (ImGui::BeginPopup("ingame")) {
-        MemBar(false); ImGui::PushTextWrapPos(fs * 26); ImGui::TextColored(cDim, "Works in your own world, with at least one addon running. A copy called \"LiveEditor ...\" goes to your saved vehicles, because the game can only spawn from there."); ImGui::PopTextWrapPos();
+        MemBar(false); 
         ImGui::BeginDisabled(!MemBlocked().empty()); if (there && ImGui::Button(Fmt("Take out %s and put this in its place", there->title().c_str()).c_str())) { BuInGame(true); ImGui::CloseCurrentPopup(); } if (ImGui::Button("Spawn it 12 m next to you")) { BuInGame(false); ImGui::CloseCurrentPopup(); } ImGui::EndDisabled(); ImGui::EndPopup();
     }
     ImGui::SameLine(0, fs); if (ImGui::Button("Check")) { BU.problems = BuCheck(); ImGui::OpenPopup("check"); } if (ImGui::BeginPopup("check")) { ImGui::TextUnformatted(BU.problems.c_str()); ImGui::EndPopup(); }
@@ -299,7 +300,7 @@ static void BuildTab() {
     auto build = [&] { return gMap3.update(gDev, v, S.map3Body, S.map3Cut - 1, S.map3Layer, S.map3Paint, S.mapMeshes, [&](const Comp& c) { return Footprint(c, v.mcs); }, [&](const Comp& c) { return S.map3Paint ? c.color : ClassColor(c); }); };
     bool changed = build();
     if (S.map3Cut) { const int a = S.map3Cut - 1, lo = (&gMap3.lo.x)[a], hi = (&gMap3.hi.x)[a]; if (newCut) S.map3Layer = (lo + hi) / 2; ImGui::SetNextItemWidth(fs * 7); ImGui::SliderInt("##cl", &S.map3Layer, lo, hi, "Layer %d"); ImGui::SameLine(); changed |= build(); }
-    if (ImGui::Checkbox("Real shapes", &S.mapMeshes)) { gMap3.forget(); changed |= build(); } ImGui::SameLine(); ImGui::Checkbox("Paint##v", &S.map3Paint); ImGui::SameLine(); ImGui::Checkbox("Wires", &S.map3Wires); ImGui::SameLine();
+    if (ImGui::Checkbox("Real shapes", &S.mapMeshes)) { gMap3.forget(); changed |= build(); } ImGui::SameLine(); ImGui::Checkbox("Paint##v", &S.map3Paint); ImGui::SameLine(); ImGui::Checkbox("Wires", &S.map3Wires); ImGui::SameLine(); ImGui::Checkbox("Pipes", &PU.on); Tip("Every pipe run and shaft, through the blocks: what is in it, what turns it, and the logic that controls it."); if (PU.on) PipesTick(v, true); ImGui::SameLine();
     const bool fit = ImGui::Button("Fit") || BU.fit; BU.fit = false; if (fit && !gMap3.empty) FitCam(gMap3.lo, gMap3.hi);
     if (S.mapMeshes) MapShapes(v, false, BU.v);
 
@@ -321,6 +322,7 @@ static void BuildTab() {
     auto box = [&](V3 lo, V3 hi, ImU32 col, float w) { for (int i = 0; i < 8; ++i) for (int a = 0; a < 3; ++a) if (!(i >> a & 1)) { const int j = i | 1 << a; auto at = [&](int k) { return V3{k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z}; }; line(at(i), at(j), col, w); } };
     auto span = [](const std::vector<V3i>& c, V3& lo, V3& hi) { lo = {1e9f, 1e9f, 1e9f}; hi = {-1e9f, -1e9f, -1e9f}; for (auto& q : c) for (int a = 0; a < 3; ++a) { (&lo.x)[a] = std::min((&lo.x)[a], (&q.x)[a] - .5f); (&hi.x)[a] = std::max((&hi.x)[a], (&q.x)[a] + .5f); } };
     if (S.map3Wires) for (auto& s : v.slots) if (s.source >= 0) { auto& o = v.slots[s.source]; const bool hot = one >= 0 && (s.comp == one || o.comp == one); ImVec4 k = KindColor(s.kind); k.w = hot ? 1.f : one >= 0 ? .2f : .55f; line({(float)o.pos.x, (float)o.pos.y, (float)o.pos.z}, {(float)s.pos.x, (float)s.pos.y, (float)s.pos.z}, ImGui::ColorConvertFloat4ToU32(k), hot ? 2.5f : 1.2f); }
+    std::string pipe; if (PU.on) pipe = PipesDraw(v, true, p0, p1, hov && BU.tool == BT_SELECT, line, [&](V3 q, ImVec2& o) { q = cam.view(q); if (q.z < nz) return false; o = flat(q); return true; });
     int shown = 0; for (u64 a : BU.sel) { if (++shown > 400) break; if (auto* c = BuComp(a)) { std::vector<V3i> q; for (auto& w : Footprint(*c, v.mcs)) q.push_back(c->world(w)); V3 lo, hi; span(q, lo, hi); box(lo, hi, IM_COL32(255, 205, 70, 230), shown == 1 ? 2.f : 1.2f); } }
     // ---- mouse
     V3i cell, before; int hit = -1; const bool still = hov && !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::IsMouseDown(ImGuiMouseButton_Middle) && !ImGui::IsMouseDragging(ImGuiMouseButton_Left, 5), click = still && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseDragMaxDistanceSqr[0] < 25;
@@ -334,6 +336,7 @@ static void BuildTab() {
             tip = d->name + Fmt("\nat %d, %d, %d", at.x, at.y, at.z);
             if (click && ok) { const int body = hit >= 0 ? v.comps[hit].body : std::min(BU.body, (int)BU.f.now.bodies.size() - 1); if (body >= 0) { BU.f.keep("add " + d->name); auto n = VFile::make(*d->shape, at, BU.rot, BU.mirror, PackColor(BU.color)); BU.f.now.bodies[body].push_back(n); BU.sel = {(u64)n.get()}; dl->PopClipRect(); return; } }
         }
+    } else if (!pipe.empty()) { tip = pipe; if (click) { PU.pick = PU.pick == PU.over ? -1 : PU.over; BU.sel.clear(); }
     } else if (hit >= 0) {
         auto& c = v.comps[hit]; tip = c.title() + "\n" + c.def->key + Fmt("\nvoxel %d, %d, %d", cell.x, cell.y, cell.z);
         if (click && BU.tool == BT_PAINT) { const auto keep = BU.sel; BU.sel = {c.addr}; BuPaint(PackColor(BU.color), true); dl->PopClipRect(); return; }
@@ -342,9 +345,9 @@ static void BuildTab() {
     if (!tip.empty()) ImGui::SetTooltip("%s", tip.c_str());
     ImVec2 o(p0.x + 46, p1.y - 46); struct { V3 d; const char* n; ImU32 c; } axes[] = {{{1, 0, 0}, "X", IM_COL32(255, 100, 100, 255)}, {{0, 1, 0}, "Y", IM_COL32(110, 235, 110, 255)}, {{0, 0, 1}, "Z front", IM_COL32(100, 160, 255, 255)}};
     for (auto& a : axes) { ImVec2 e(o.x + Dot(a.d, cam.right()) * 30, o.y - Dot(a.d, cam.up()) * 30); dl->AddLine(o, e, a.c, 2); dl->AddText(ImVec2(e.x + 3, e.y - 8), a.c, a.n); }
-    dl->AddText(ImVec2(p0.x + 10, p0.y + 8), ImGui::GetColorU32(cDim), Fmt("%d blocks, %d bodies, mass %.1f%s", (int)v.comps.size(), (int)v.bodies.size(), v.mass, S.mapMeshes && MU.busy ? ", loading models..." : "").c_str());
+    dl->AddText(ImVec2(p0.x + 10, p0.y + 8), ImGui::GetColorU32(cDim), Fmt("%d blocks, %d bod%s, mass %.1f%s", (int)v.comps.size(), (int)v.bodies.size(), v.bodies.size() == 1 ? "y" : "ies", v.mass, S.mapMeshes && MU.busy ? ", loading models..." : "").c_str());
     dl->PopClipRect();
-    ImGui::SameLine(); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1)); ImGui::BeginChild("props", ImVec2(0, room.y), ImGuiChildFlags_Borders); ImGui::PopStyleColor(); BuProps(); ImGui::EndChild();
+    ImGui::SameLine(); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1)); ImGui::BeginChild("props", ImVec2(0, room.y), ImGuiChildFlags_Borders); ImGui::PopStyleColor(); if (PU.on && BU.sel.empty()) PipesPanel(v, true); else BuProps(); ImGui::EndChild();
     // ---- keys
     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
     if (io.KeyCtrl) {

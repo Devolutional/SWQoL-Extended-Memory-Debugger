@@ -6,6 +6,7 @@
 //! `transform_capture`, executes them and is the only place that touches the vehicle.
 
 use std::{
+    collections::HashSet,
     cell::RefCell,
     collections::VecDeque,
     sync::{
@@ -34,6 +35,7 @@ mod faces;
 mod fields;
 mod flight;
 mod game;
+mod pipes;
 pub(in crate::tweaks) mod world;
 mod weapons;
 mod xml;
@@ -52,15 +54,20 @@ static SHOW_WIRES: AtomicBool = AtomicBool::new(false);
 static SHOW_ALL_WIRES: AtomicBool = AtomicBool::new(false);
 static SHOW_MASS: AtomicBool = AtomicBool::new(false);
 static SHOW_LIFT: AtomicBool = AtomicBool::new(false);
+static SHOW_BODIES: AtomicBool = AtomicBool::new(false);
 static SHOW_RADARS: AtomicBool = AtomicBool::new(false);
 static SHOW_OCEAN: AtomicBool = AtomicBool::new(false);
 static SHOW_WORLD_RADARS: AtomicBool = AtomicBool::new(false);
+/// Radars that are off are left out in the world.
+static ONLY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SHOW_WORLD_SWEEPS: AtomicBool = AtomicBool::new(false);
 static SHOW_WORLD_TARGETS: AtomicBool = AtomicBool::new(false);
 static SHOW_WORLD_SHOTS: AtomicBool = AtomicBool::new(false);
 /// Metres.
 static WORLD_DISTANCE: AtomicU32 = AtomicU32::new(5000);
 static SHOW_JOINTS: AtomicBool = AtomicBool::new(false);
+static SHOW_FLUIDS: AtomicBool = AtomicBool::new(false);
+static SHOW_SHAFTS: AtomicBool = AtomicBool::new(false);
 
 /// Text of the drawings, each kind with its own switch.
 #[derive(Clone, Copy)]
@@ -78,9 +85,10 @@ enum Words {
     EditorJoints,
     EditorWires,
     EditorMarks,
+    EditorPipes,
 }
 
-static WORDS: [AtomicBool; 13] = [const { AtomicBool::new(false) }; 13];
+static WORDS: [AtomicBool; 14] = [const { AtomicBool::new(false) }; 14];
 
 fn says(words: Words) -> bool {
     [Words::All, words].iter().all(|&words| WORDS[words as usize].load(Ordering::Relaxed))
@@ -296,6 +304,34 @@ impl Balance {
             if wet > 0. { (frame.mass * frame.center_of_mass[axis] + moment) / wet } else { 0. }
         });
         Self { dry: frame.mass, dry_center: frame.center_of_mass, fluids, wet_center }
+    }
+}
+
+/// The same for one body: the main one, or what a pivot, hinge, track or rope hub carries.
+struct BodyBalance {
+    index: usize,
+    balance: Balance,
+    lift: Option<Lift>,
+}
+
+impl BodyBalance {
+    fn all(frame: &Frame, flight: &Flight, conditions: Conditions) -> Vec<Self> {
+        let body = |(index, &(dry, dry_center)): (usize, &(f64, [f64; 3]))| {
+            let own = || flight.fluids.iter().filter(move |fluid| fluid.body == index);
+            let fluids = own().map(|fluid| fluid.mass).sum::<f64>();
+            let wet = dry + fluids;
+            let wet_center = std::array::from_fn(|axis| {
+                let moment = own().map(|fluid| fluid.mass * fluid.position[axis] / VOXEL).sum::<f64>();
+                if wet > 0. { (dry * dry_center[axis] + moment) / wet } else { 0. }
+            });
+            let balance = Balance { dry, dry_center, fluids, wet_center };
+            Self { index, balance, lift: flight.lift_on(index, conditions) }
+        };
+        frame.masses.iter().enumerate().map(body).collect()
+    }
+
+    fn name(&self) -> String {
+        if self.index == 0 { "Main".to_owned() } else { format!("Sub {}", self.index) }
     }
 }
 
@@ -516,14 +552,50 @@ impl Painter<'_> {
         }
     }
 
-    fn mark(&self, matrix: &Mat4, at: [f64; 3], color: ImColor32, text: &str) {
+    /// An arrow from the center of lift, `size` voxels long.
+    fn lift(&self, matrix: &Mat4, lift: &Lift, size: f64, text: &str, below: f32) {
+        let color = ImColor32::from_rgb(120, 255, 120);
+        let at = lift.center.map(|v| v / VOXEL);
+        let up = size * lift.force.signum();
+        let tip = [at[0], at[1] + up, at[2]];
+        self.segment(matrix, at, tip, color, 3.);
+        for side in [[0.1, 0.], [-0.1, 0.], [0., 0.1], [0., -0.1]] {
+            let barb = [tip[0] + side[0] * size, tip[1] - up * 0.2, tip[2] + side[1] * size];
+            self.segment(matrix, tip, barb, color, 3.);
+        }
+        self.mark(matrix, at, color, text, below);
+    }
+
+    /// The marks of one body, with its weight. The text is a line lower than that of the whole vehicle.
+    fn body(&self, body: &BodyBalance, mass: bool, lifts: bool) {
+        const BELOW: f32 = 9.;
+        let matrix = &self.matrix(body.index);
+        let (name, balance) = (body.name(), &body.balance);
+        if mass && balance.dry > 0. {
+            let color = ImColor32::from_rgb(255, 214, 120);
+            if balance.fluids > 0.05 {
+                let wet = ImColor32::from_rgb(110, 180, 255);
+                self.segment(matrix, balance.dry_center, balance.wet_center, wet, 1.5);
+                self.mark(matrix, balance.wet_center, wet, "", 0.);
+                let text = format!("{name}: {:.1} dry, {:.1} wet", balance.dry, balance.dry + balance.fluids);
+                self.mark(matrix, balance.dry_center, color, &text, BELOW);
+            } else {
+                self.mark(matrix, balance.dry_center, color, &format!("{name}: {:.1}", balance.dry), BELOW);
+            }
+        }
+        if let Some(lift) = body.lift.as_ref().filter(|_| lifts) {
+            self.lift(matrix, lift, 4., &format!("{name}: lift {:.0} N", lift.force), BELOW);
+        }
+    }
+
+    fn mark(&self, matrix: &Mat4, at: [f64; 3], color: ImColor32, text: &str, below: f32) {
         if let Some(at) = self.screen(matrix, at) {
             self.list.add_circle(at, 6., ImColor32::from_rgba(0, 0, 0, 160)).thickness(4.).build();
             self.list.add_circle(at, 6., color).thickness(2.).build();
             if !says(Words::EditorMarks) {
                 return;
             }
-            self.text([at[0] + 10., at[1] - 7.], color, text);
+            self.text([at[0] + 10., at[1] - 7. + below], color, text);
         }
     }
 
@@ -836,6 +908,71 @@ impl Painter<'_> {
         }
     }
 
+    /// Runs of pipes. With a block of one selected: only that one, and the logic of the blocks on it.
+    fn pipes(&self, frame: &Frame, detail: Option<&Detail>, runs: &[pipes::Run]) {
+        let on = [&SHOW_FLUIDS, &SHOW_SHAFTS].map(|flag| flag.load(Ordering::Relaxed));
+        let shown: Vec<_> = runs.iter().filter(|run| on[usize::from(run.torque)] && run.ends.len() + run.cells.len() > 2).collect();
+        let part = |at: usize| frame.components.get(at);
+        let chosen = |run: &pipes::Run| {
+            detail.is_some_and(|detail| {
+                run.ends.iter().any(|end| part(end.part).is_some_and(|c| c.address == detail.component))
+                    || detail.cells.iter().any(|cell| detail.body == run.body && run.cells.contains(cell))
+            })
+        };
+        let any = shown.iter().any(|run| chosen(run));
+        for run in shown {
+            let hot = !any || chosen(run);
+            let [r, g, b] = run.color();
+            let color = ImColor32::from_rgba(r, g, b, if hot { 255 } else { 60 });
+            let matrix = &self.matrix(run.body);
+            for (thickness, color) in [(5.5, ImColor32::from_rgba(0, 0, 0, if hot { 150 } else { 30 })), (3., color)] {
+                for [a, b] in &run.lines {
+                    self.segment(matrix, *a, *b, color, thickness);
+                }
+            }
+            for end in &run.ends {
+                let Some(at) = self.screen(matrix, end.cell.map(f64::from)) else { continue };
+                self.list.add_circle(at, if end.source { 6. } else { 4. }, color).filled(true).build();
+                if end.source {
+                    self.list.add_circle(at, 8.5, ImColor32::from_rgba(255, 255, 255, if hot { 255 } else { 60 })).thickness(1.5).build();
+                }
+            }
+            if !hot {
+                continue;
+            }
+            if says(Words::EditorPipes) {
+                // In the middle of the run, on one of its pipes.
+                #[allow(clippy::cast_precision_loss)]
+                let count = run.lines.len().max(1) as f64;
+                let mean: [f64; 3] = std::array::from_fn(|i| run.lines.iter().map(|line| line[0][i]).sum::<f64>() / count);
+                let far = |p: &[f64; 3]| (0..3).map(|i| (p[i] - mean[i]).powi(2)).sum::<f64>();
+                let middle = run.lines.iter().map(|line| line[0]).min_by(|a, b| far(a).total_cmp(&far(b)));
+                if let Some(at) = middle.and_then(|middle| self.screen(matrix, middle)) {
+                    self.label(at, color, &run.text());
+                }
+            }
+            if any {
+                self.pipe_logic(frame, run, detail.filter(|_| SHOW_WIRES.load(Ordering::Relaxed)).map(|detail| detail.component));
+            }
+        }
+    }
+
+    /// The on/off, number and composite wires that go into the blocks of a run.
+    /// Those of the `drawn` block are there already.
+    fn pipe_logic(&self, frame: &Frame, run: &pipes::Run, drawn: Option<usize>) {
+        let on: Vec<usize> = run.ends.iter().filter_map(|end| frame.components.get(end.part)).map(|c| c.address).collect();
+        let mut named = HashSet::new();
+        for link in frame.links.iter().filter(|link| matches!(link.kind, 0 | 1 | 5) && !link.owners.iter().any(|&owner| Some(owner) == drawn)) {
+            let Some(far) = (0..2).find(|&end| on.contains(&link.owners[1 - end])) else { continue };
+            let ends = self.wire(link, 230, 2.);
+            let Some(at) = ends[far].filter(|_| says(Words::EditorPipes) && named.insert(link.owners[far])) else { continue };
+            let Some(from) = frame.components.iter().find(|c| c.address == link.owners[far]) else { continue };
+            let (_, [r, g, b]) = link_kind(link.kind);
+            let name = from.label.as_deref().unwrap_or(&frame.definitions[from.definition].name);
+            self.label(at, ImColor32::from_rgb(r, g, b), name);
+        }
+    }
+
     fn cuboid(&self, matrix: &Mat4, min: [f64; 3], max: [f64; 3], color: ImColor32) {
         let corner = |i: usize| {
             let at = std::array::from_fn(|axis| if i >> axis & 1 == 1 { max[axis] } else { min[axis] });
@@ -973,6 +1110,8 @@ fn draw_markers(
     lift: Option<Lift>,
     radar_length: f32,
     water: Option<&Water>,
+    pipes: &[pipes::Run],
+    bodies: &[BodyBalance],
 ) {
     let labels = RefCell::default();
     let painter =
@@ -1023,35 +1162,31 @@ fn draw_markers(
             }
         }
     }
+    painter.pipes(frame, detail, pipes);
     if SHOW_JOINTS.load(Ordering::Relaxed) {
         for joint in frame.joints.iter().take(500) {
             painter.joint(joint);
         }
     }
 
+    let (mass, lifts) = (SHOW_MASS.load(Ordering::Relaxed), SHOW_LIFT.load(Ordering::Relaxed));
+    for body in bodies.iter().take(100) {
+        painter.body(body, mass, lifts);
+    }
     let matrix = &painter.matrix(0);
-    if SHOW_MASS.load(Ordering::Relaxed) && frame.mass > 0. {
+    if mass && frame.mass > 0. {
         let wet = balance.filter(|balance| balance.fluids > 0.05);
         painter.cross(matrix, frame.center_of_mass);
         let name = if wet.is_some() { "Dry mass" } else { "Center of mass" };
-        painter.mark(matrix, frame.center_of_mass, ImColor32::WHITE, name);
+        painter.mark(matrix, frame.center_of_mass, ImColor32::WHITE, name, 0.);
         if let Some(wet) = wet {
             let color = ImColor32::from_rgb(110, 180, 255);
             painter.segment(matrix, frame.center_of_mass, wet.wet_center, color, 1.5);
-            painter.mark(matrix, wet.wet_center, color, "Wet mass");
+            painter.mark(matrix, wet.wet_center, color, "Wet mass", 0.);
         }
     }
-    if let Some(lift) = lift.filter(|_| SHOW_LIFT.load(Ordering::Relaxed)) {
-        let color = ImColor32::from_rgb(120, 255, 120);
-        let at = lift.center.map(|v| v / VOXEL);
-        let up = 8. * lift.force.signum();
-        let tip = [at[0], at[1] + up, at[2]];
-        painter.segment(matrix, at, tip, color, 3.);
-        for side in [[0.8, 0.], [-0.8, 0.], [0., 0.8], [0., -0.8]] {
-            let barb = [tip[0] + side[0], tip[1] - up * 0.2, tip[2] + side[1]];
-            painter.segment(matrix, tip, barb, color, 3.);
-        }
-        painter.mark(matrix, at, color, "Lift");
+    if let Some(lift) = lift.filter(|_| lifts) {
+        painter.lift(matrix, &lift, 8., "Lift", 0.);
     }
 }
 
@@ -1182,12 +1317,16 @@ impl Tweak for EditorToolsTweak {
             ("All Wires", "Draws every wire of the vehicle, through blocks.", "all_wires", OFF, &SHOW_ALL_WIRES),
             ("Center of Mass", "Marks the center of mass dry (blocks only) and wet (with the fluids in the tanks).", "mass_centers", ON, &SHOW_MASS),
             ("Center of Lift", "Marks where the air lifts the vehicle in level flight: hull, wings and fins.\nSpeed and direction are on the Flight page.", "center_of_lift", ON, &SHOW_LIFT),
+            ("Each Sub-Body", "Center of mass and lift, dry and wet weight of every sub-body on its own, also in the table on this page.\nIt shows what the two switches above show.", "body_centers", OFF, &SHOW_BODIES),
             ("Radar FOV", "Draws the field of view, pitch and sweep of every radar in the editor, out to its effective range.", "radar_fov", ON, &SHOW_RADARS),
             ("Ocean Line", "Draws the water surface next to the radar FOV in the editor, so that you can compare the radar's pitch with it.\nIt sits where the vehicle floats, or at a height you set on this page.", "ocean_line", ON, &SHOW_OCEAN),
             ("Radar FOV", "The field of view of every radar on spawned vehicles as plain lines, following the radar as it turns.\nHow far away: the slider on this page.", "radar_fov_world", ON, &SHOW_WORLD_RADARS),
+            ("Only Radars That Are On", "Leaves out the FOV, direction and targets of radars that are switched off or have no power.\nOn: \"Activate\" is on and it has electricity. Radars without that input only need electricity.", "radar_only_active_world", OFF, &ONLY_ACTIVE),
             ("Radar Direction and Sweep", "One line where the radar points right now, with its angle and speed.", "radar_sweep_world", OFF, &SHOW_WORLD_SWEEPS),
             ("Radar Targets", "Boxes around the vehicles each radar should pick up: in its field of view, within its effective range and heavy enough for the distance.\nGreen: in the beam now. Yellow: within its sweep. Hills in between are not checked.", "radar_targets_world", ON, &SHOW_WORLD_TARGETS),
             ("Weapon Trajectories", "Where each gun and rocket launcher on spawned vehicles would hit, for the way it points and the ammo it holds.\nEnds at sea level: hills and buildings are not checked.", "trajectories_world", ON, &SHOW_WORLD_SHOTS),
+            ("Fluid Pipes", "Every pipe run with a fluid, through the blocks, in the color of what is in it. Rings: tanks.\nSelect a pipe or a block on it to see only that run and the logic of the blocks on it.", "pipes_fluid", ON, &SHOW_FLUIDS),
+            ("RPS Shafts", "Every pipe run that passes on RPS, and which engine or motor drives it (ringed).\nSelect a pipe or a block on it to see only that run and the logic of the blocks on it.", "pipes_torque", ON, &SHOW_SHAFTS),
             ("Pivots & Hinges", "Draws the area the sub-body of each pivot and hinge sweeps, its limits and its axis.", "joints", ON, &SHOW_JOINTS),
         ] {
             let available = enabled.clone();
@@ -1212,6 +1351,7 @@ impl Tweak for EditorToolsTweak {
             ("Text: ocean line", "Height, pitch and where the beam meets the water.", "text_ocean", ON, Words::EditorOcean),
             ("Text: pivots and hinges", "Limit and reach of each joint.", "text_joints", ON, Words::EditorJoints),
             ("Text: wires", "Names at the ends of the selected wires.", "text_wires", ON, Words::EditorWires),
+            ("Text: pipes", "The fluid or the source of the RPS, and the logic of the selected run.", "text_pipes", ON, Words::EditorPipes),
             ("Text: mass and lift", "Names of the marks.", "text_marks", ON, Words::EditorMarks),
         ] {
             let available = enabled.clone();
@@ -1268,11 +1408,11 @@ impl Tweak for EditorToolsTweak {
 
     fn layout(&self, page: Page) -> Option<&'static [&'static str]> {
         Some(match page {
-            Page::Vehicle => &["selection_box", "selected_wires", "all_wires", "joints", "stats_on_screen", "# Text", "text", "text_wires", "text_joints"],
-            Page::Flight => &["mass_centers", "center_of_lift", "text_marks"],
+            Page::Vehicle => &["selection_box", "selected_wires", "all_wires", "pipes_fluid", "pipes_torque", "joints", "stats_on_screen", "# Text", "text", "text_wires", "text_pipes", "text_joints"],
+            Page::Flight => &["mass_centers", "center_of_lift", "body_centers", "text_marks"],
             Page::Radars => &["radar_fov", "ocean_line", "text_radar", "text_ocean"],
             Page::World => {
-                &["world_overlay_distance", "radar_fov_world", "radar_sweep_world", "radar_targets_world", "trajectories_world", "# Text around the vehicles", "text", "text_radar_world", "text_sweep_world", "text_target_name", "text_target_state", "text_target_data", "text_weapon", "text_impact"]
+                &["world_overlay_distance", "radar_fov_world", "radar_only_active_world", "radar_sweep_world", "radar_targets_world", "trajectories_world", "# Text around the vehicles", "text", "text_radar_world", "text_sweep_world", "text_target_name", "text_target_state", "text_target_data", "text_weapon", "text_impact"]
             },
             Page::Settings => &["enabled"],
             _ => &[],
@@ -1331,6 +1471,12 @@ impl Tweak for EditorToolsTweak {
             flight.as_ref().and_then(|flight| flight.lift(self.attitude.conditions(flight)));
         let radars = SHOW_RADARS.load(Ordering::Relaxed) && SHOW_OCEAN.load(Ordering::Relaxed) && !frame.radars.is_empty();
         let water = if radars { self.sea.water(&frame, flight.as_deref(), balance.as_ref()) } else { None };
+        let bodies = match &flight {
+            Some(flight) if SHOW_BODIES.load(Ordering::Relaxed) && frame.bodies > 1 => {
+                BodyBalance::all(&frame, flight, self.attitude.conditions(flight))
+            },
+            _ => Vec::new(),
+        };
         if let Some(view) = &view {
             draw_markers(
                 ui,
@@ -1341,6 +1487,8 @@ impl Tweak for EditorToolsTweak {
                 lift,
                 self.radar_length,
                 water.as_ref(),
+                flight.as_ref().map_or(&[], |flight| &flight.pipes),
+                &bodies,
             );
         }
         if SHOW_STATS.load(Ordering::Relaxed) {
@@ -1413,6 +1561,35 @@ fn stats(ui: &Ui, frame: &Frame, balance: Option<&Balance>, lift: Option<Lift>) 
         list.add_text([from[0] + line * 0.5, y], [0.62, 0.66, 0.71, 1.], name);
         list.add_text([from[0] + line * 0.5 + left, y], [0.92, 0.94, 0.96, 1.], value);
         y += line;
+    }
+}
+
+fn body_table(ui: &Ui, bodies: &[BodyBalance]) {
+    let close = |at: [f64; 3]| point_text(at).replace(", ", " ");
+    let mass = |mass: f64| if mass < 1000. { format!("{mass:.1}") } else { format!("{mass:.0}") };
+    let flags = TableFlags::BORDERS_INNER_H | TableFlags::SIZING_FIXED_FIT | TableFlags::SCROLL_X;
+    #[allow(clippy::cast_precision_loss)]
+    let height = ui.text_line_height_with_spacing() * (bodies.len().min(12) as f32 + 2.4);
+    let Some(_table) = ui.begin_table_with_sizing("bodies", 7, flags, [0., height], 0.) else { return };
+    for name in ["Body", "Dry", "Wet", "Dry center", "Wet center", "Lift center", "Lift, N"] {
+        ui.table_setup_column(name);
+    }
+    ui.table_headers_row();
+    for body in bodies {
+        let balance = &body.balance;
+        let lift = body.lift.as_ref();
+        for text in [
+            body.name(),
+            mass(balance.dry),
+            mass(balance.dry + balance.fluids),
+            close(balance.dry_center),
+            close(balance.wet_center),
+            lift.map_or_else(|| "-".to_owned(), |lift| close(lift.center.map(|v| v / VOXEL))),
+            lift.map_or_else(|| "-".to_owned(), |lift| format!("{:.0}", lift.force)),
+        ] {
+            ui.table_next_column();
+            ui.text(text);
+        }
     }
 }
 
@@ -1527,7 +1704,12 @@ impl EditorToolsTweak {
         if !beams && !sweeps && !targets && !shots {
             return;
         }
-        let nearby = self.world.nearby(f64::from(WORLD_DISTANCE.load(Ordering::Relaxed)), shots);
+        let mut nearby = self.world.nearby(f64::from(WORLD_DISTANCE.load(Ordering::Relaxed)), shots);
+        if ONLY_ACTIVE.load(Ordering::Relaxed) {
+            for near in &mut nearby {
+                near.radars.retain(|radar| radar.on);
+            }
+        }
         let labels = RefCell::default();
         for near in &nearby {
             let painter = Painter {
@@ -1658,6 +1840,13 @@ impl EditorToolsTweak {
                 ui.text(offset_text(&lift, &balance, conditions.forward));
             },
             None => ui.text_disabled("Too little lift to place its center"),
+        }
+        if SHOW_BODIES.load(Ordering::Relaxed) {
+            if frame.bodies > 1 {
+                body_table(ui, &BodyBalance::all(frame, flight, conditions));
+            } else {
+                ui.text_disabled("This vehicle has no sub-bodies");
+            }
         }
         let faces = flight.hulls.iter().map(|hull| hull.faces).sum::<usize>();
         let wings = flight.hulls.iter().map(|hull| hull.wings.len()).sum::<usize>();

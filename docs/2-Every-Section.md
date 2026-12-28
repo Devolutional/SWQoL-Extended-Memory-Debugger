@@ -20,6 +20,8 @@
 
 "Can change" needs **Allow editing** ticked on that page. It is off every time you start the program.
 
+Rest the mouse on any button, box or field to see what it does. The **?** next to a page's name explains the page. A click on any number lets you type, decimals included.
+
 ## Vehicle
 
 These pages show the vehicle picked at the top of the window.
@@ -32,7 +34,9 @@ Every vehicle in the world, sorted into groups: yours, other players, NPC, base 
 * Position, speed and rotation of each body
 * What the vehicle is made of, and who is on board
 * **Radar**: which radars have the vehicle on their composite right now, on which ID, and with what distance, azimuth, elevation and age. Below that, the targets of the vehicle's own radars
-* Right-click a vehicle for *Mark as mine*, *Show on map*, *Copy ID* and *Show in memory*
+* **Save as file...** writes any vehicle in the world into a vehicle file, also one you never saved. See [Saving a vehicle from the world](3-Changing-Things.md#saving-a-vehicle-from-the-world)
+* **3D view**, **Pipes and shafts**, **Edit blocks** and **Show on map** go straight to that vehicle on the other pages
+* Right-click a vehicle in the list for *Mark as mine*, *Show on map*, *Save as vehicle file*, *Copy ID* and *Show in memory*
 
 ### Blocks
 
@@ -80,6 +84,17 @@ The vehicle in **3D** with the game's own block models and paint. Drag to turn, 
 * **Cut** looks inside. **Wires** shows the logic wires. Top, side and front view are there too.
 * **Flight** draws the forces on the vehicle: lift and drag on each hull face, wings, rotors, propellers, jets and rockets. It marks the centers of mass, lift and thrust, and tells you if the air holds the nose steady or turns it away. Use it live, or for a speed and angle you set.
 
+  * **Each sub-body** shows the main body and everything a pivot, hinge or track carries on its own: dry and wet weight, center of mass and center of lift. Wet counts the fluids that are in it right now.
+
+![Weight and centers of each sub-body](images/sub-bodies.png)
+
+* **Pipes** draws every pipe run and shaft through the blocks, in the block editor too:
+  * Fluids have the color of what is in them, with the pressure. In a file it goes by the tanks and by what engines, manifolds and valves expect there.
+  * Shafts show their RPS and what drives them. The ringed block is the engine, motor or tank.
+  * Point at a run for everything on it, or click it. That leaves only this run bright, draws the logic wires of its valves, pumps, clutches and engines, and lists what each input gets right now.
+
+![Pipes and shafts with their logic](images/pipes.png)
+
 * **Edit blocks** opens the vehicle in the block editor: add, remove, move, turn and paint blocks, and change each block's properties, XML, internal state and wires. See [Building in the block map](3-Changing-Things.md#building-in-the-block-map).
 
 ![Block map in 3D](images/block-map.png)
@@ -94,7 +109,13 @@ Checks the vehicle every 2 seconds for NaN or infinite values, overlapping block
 
 ### World map
 
-The map of the loaded seed with vehicles, players, NPCs, animals, objects, fires, zones, volcanoes, oil, storms and shells in flight with where they will land. It can also show wind, rain, fog or temperature.
+In **3D**: the land and buildings of the loaded seed, the sea, and every loaded vehicle and person at its real size, moving live. Vehicles are built from their real blocks. People and animals are simple figures.
+
+Drag to turn, right-drag to move, Shift + right-drag for up and down, wheel to zoom, double-click to go there. *Layers* sets how far the land is drawn and whether buildings show. **Map** is the flat map.
+
+![The world in 3D](images/world-3d.png)
+
+Both show vehicles, players, NPCs, animals, objects, fires, zones, volcanoes, oil, storms and shells in flight with where they will land. The flat map can also show wind, rain, fog or temperature.
 
 * **Layers** switches each kind on and off.
 * Click anything for its data. Right-click for a marker, distances and coordinates.
@@ -128,7 +149,7 @@ Every active radio, grouped by frequency: transmitting or receiving, signal stre
 
 ### Game data
 
-Values of the whole game, in sections on the left:
+Values of the whole game, in sections on the left. Rest the mouse on one to see what it is for.
 
 | Section | What it is |
 |---|---|
@@ -136,7 +157,7 @@ Values of the whole game, in sections on the left:
 | Weather | Weather at a place, and setting it |
 | Vehicle physics | Forces and speeds of the selected vehicle |
 | Ballistics | Data of every gun, range tables and a firing calculator. *Copy as Lua* gives you the calculation for a microcontroller |
-| Formulas | How the game calculates: electricity, modular engines, torque, fluids, water, air, weapons, radar, radio, world. Open one, type your numbers, and it gives the result |
+| Formulas | How the game calculates: electricity, modular engines, torque, fluids, water, air, weapons, radar, radio, world. Each one is explained in plain words, with what every name in it means (size, ln, charge, AFR ...). Type your numbers, and it gives the result |
 | Electric use | What every block takes and gives per tick, idle and working, and how long a battery lasts. Mods included |
 | Settings | The game's own settings |
 | Physics constants | Gravity, air and water drag, friction and more. *Reset all* puts them back |
@@ -233,8 +254,14 @@ Parts, voxels, bodies, wires, size, dry and wet mass, and the centers of mass an
 | Selection Box | A box around the selected part |
 | Selected Wires | The wires of the selected part, through blocks |
 | All Wires | Every wire of the vehicle |
+| Fluid Pipes | Every pipe run with a fluid, through the blocks, in the color of what is in it |
+| RPS Shafts | Every pipe run that passes on RPS, with the engine or motor that drives it (ringed) |
 | Pivots & Hinges | The area each pivot or hinge swings its sub-body through, with its axis and limits |
 | Numbers on Screen | The numbers of this page in a corner, also while the menu is hidden |
+
+Select a pipe, or a valve, pump, engine or clutch on it, and only that run stays bright, together with the logic wires that go into the blocks on it.
+
+![Fluid Pipes and RPS Shafts, here on a test drawing of a vehicle](images/overlay-pipes.png)
 
 ### Selected part
 
@@ -258,6 +285,8 @@ The colors in use. Replace one color on the whole vehicle, or color a single par
 
 Dry and wet mass with their centers, and the lift in level flight for a direction, speed and nose angle you set. It tells you how much of the weight the lift carries. Switches: *Center of Mass*, *Center of Lift*.
 
+**Each Sub-Body** (off at first) does the same for the main body and every sub-body on its own: a table with dry and wet weight, centers and lift, and marks on the vehicle. *Center of Mass* and *Center of Lift* decide which marks are drawn.
+
 ### Radars
 
 Every radar with width, height, pitch, effective range and sweep.
@@ -274,6 +303,7 @@ Drawn on spawned vehicles while you play, up to the distance set with *Drawn up 
 | Switch | What it draws |
 |---|---|
 | Radar FOV | The field of view of every radar, as plain lines |
+| Only Radars That Are On | Off at first. Leaves out the FOV, direction and targets of radars that are switched off or have no power. *On* means *Activate* is on and it has electricity. The first radars have no *Activate*, so they only need electricity |
 | Radar Direction and Sweep | Where each radar points right now, with angle and speed |
 | Radar Targets | Boxes around vehicles a radar should pick up. Green: in the beam now. Yellow: within its sweep. The text shows the ID slot the radar has it on, the channel numbers of that slot, and its distance, azimuth, elevation and age |
 | Weapon Trajectories | Where each gun and rocket launcher would hit, for the way it points and its ammo |

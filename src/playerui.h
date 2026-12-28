@@ -15,7 +15,7 @@ static const ObjField kObjFields[] = {
 
 static void ObjFields(const WObj& o) {
     static char find[48] = ""; const float fs = ImGui::GetFontSize();
-    ImGui::SetNextItemWidth(fs * 13); ImGui::InputTextWithHint("##of", "Find a field", find, sizeof find); ImGui::SameLine(); ImGui::TextColored(cDim, "Names from the game's own save code");
+    ImGui::SetNextItemWidth(fs * 13); ImGui::InputTextWithHint("##of", "Find a field", find, sizeof find);
     if (!S.proc || !ImGui::BeginTable("of", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable)) return;
     ImGui::TableSetupColumn("Field", ImGuiTableColumnFlags_WidthStretch, 2); ImGui::TableSetupColumn("Offset", ImGuiTableColumnFlags_WidthFixed, fs * 3.4f); ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.2f); ImGui::TableSetupColumn("Keep", ImGuiTableColumnFlags_WidthFixed, fs * 2.6f); ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
     ImGui::BeginDisabled(!MemBlocked().empty());

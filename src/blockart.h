@@ -59,6 +59,22 @@ struct BlockArt {
         return k;
     }
 
+    // A microcontroller: a board as big as its size says, put together from the game's corner, edge and top pieces.
+    std::shared_ptr<const Look> board(const Def& d, int w, int l) {
+        w = std::max(1, std::min(w, 64)); l = std::max(1, std::min(l, 64)); auto& k = boards[w * 100 + l]; if (k) return k;
+        auto b = std::make_shared<Look>(); b->known = true; of = d.key;
+        auto put = [&](const char* piece, float x, float z, int quarter) {   // turned around the upright axis
+            auto m = file(std::string("meshes/component_microprocessor_") + piece + ".mesh"); const u32 first = (u32)b->mesh.v.size();
+            auto way = [&](V3 p) { for (int i = 0; i < quarter; ++i) p = V3{p.z, p.y, -p.x}; return p; };
+            for (auto p : m->v) { p.p = way(p.p) * 4.f + V3{x, 0, z}; p.n = way(p.n); b->mesh.v.push_back(p); } for (u32 i : m->i) b->mesh.i.push_back(first + i);
+        };
+        const float x1 = (float)w - 1, z1 = (float)l - 1;
+        for (auto n : {"corner", "top_corner"}) { put(n, 0, 0, 0); put(n, 0, z1, 1); put(n, x1, z1, 2); put(n, x1, 0, 3); }
+        for (auto n : {"edge", "top_edge"}) { for (int i = 0; i + 1 < w; ++i) { put(n, i + .5f, 0, 0); put(n, i + .5f, z1, 2); } for (int i = 0; i + 1 < l; ++i) { put(n, 0, i + .5f, 1); put(n, x1, i + .5f, 3); } }
+        for (int i = 0; i + 1 < w; ++i) for (int j = 0; j + 1 < l; ++j) put("top", i + .5f, j + .5f, 0);
+        b->flat = b->mesh.v.empty(); return k = b;
+    }
+
     static V3 turn(const Comp& c, V3 p) {
         const int* r = c.rot;
         return {r[0] * p.x + r[3] * p.y + r[6] * p.z, r[1] * p.x + r[4] * p.y + r[7] * p.z, r[2] * p.x + r[5] * p.y + r[8] * p.z};
@@ -84,7 +100,7 @@ struct BlockArt {
             if (stop && *stop) return out;
             auto& c = v.comps[i];
             if (!shown(c) || !c.def) continue;
-            art[i] = look(P, *c.def);
+            art[i] = c.mc >= 0 && c.mc < (int)v.mcs.size() ? board(*c.def, v.mcs[c.mc].w, v.mcs[c.mc].l) : look(P, *c.def);
             for (auto& f : art[i]->faces) if (f.side >= 0) covered.insert(key(c.world(f.cell), sideOf(turn(c, f.n))));
         }
         for (size_t i = 0; i < v.comps.size(); ++i) {
@@ -130,10 +146,10 @@ struct BlockArt {
     }
     static float num(const std::string& s) { return s.empty() ? 0.f : (float)atof(s.c_str()); }
     static V3 vec(const std::string& s) { V3 v; for (int a = 0; a < 3; ++a) { const char n[] = {" xyz"[a + 1], '=', '"', 0}; size_t i = s.find(n); if (i != std::string::npos) (&v.x)[a] = (float)atof(s.c_str() + i + 3); } return v; }
-    void clear() { looks.clear(); files.clear(); missing = 0; }
+    void clear() { looks.clear(); boards.clear(); files.clear(); missing = 0; }
 
 private:
-    std::unordered_map<u64, std::shared_ptr<const Look>> looks;
+    std::unordered_map<u64, std::shared_ptr<const Look>> looks; std::unordered_map<int, std::shared_ptr<const Look>> boards;
     std::unordered_map<std::string, std::shared_ptr<const Mesh>> files;
     std::string of;                                              // block whose meshes are being read
 

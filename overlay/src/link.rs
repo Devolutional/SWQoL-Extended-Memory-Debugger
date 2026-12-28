@@ -18,11 +18,11 @@ const SIZE: u32 = 0x4000;
 const MAGIC: u32 = 0x4B4E_4C53;
 const VERSION: u32 = 1;
 /// Raise it with every release, together with `kOverlayBuild` in SWQoL + Memory Live Editor's `src/inject.h`.
-const BUILD: u32 = 22;
+const BUILD: u32 = 24;
 /// The debugger looks for this text in the file, to tell an old DLL before it loads it.
 #[used]
 #[no_mangle]
-pub static SWOVERLAY_BUILD: [u8; 18] = *b"SWOVERLAY_BUILD=22";
+pub static SWOVERLAY_BUILD: [u8; 18] = *b"SWOVERLAY_BUILD=24";
 
 const FRAME: usize = 0x08;
 const ALIVE: usize = 0x0C;
@@ -45,7 +45,7 @@ pub const SAVE: u32 = 1000;
 pub const UNLOAD: u32 = 1001;
 
 /// What the debugger can change: tweak, key in its settings.
-pub const SETTINGS: [(&str, &str); 23] = [
+pub const SETTINGS: [(&str, &str); 25] = [
     ("draw_distance_tweak", "change_view"),
     ("draw_distance_tweak", "view_metres"),
     ("draw_distance_tweak", "change_parts"),
@@ -69,6 +69,8 @@ pub const SETTINGS: [(&str, &str); 23] = [
     ("editor_tools", "text_target_data"),
     ("editor_tools", "text_weapon"),
     ("editor_tools", "text_impact"),
+    ("editor_tools", "radar_only_active_world"),
+    ("editor_tools", "body_centers"),
 ];
 
 static BLOCK: AtomicUsize = AtomicUsize::new(0);

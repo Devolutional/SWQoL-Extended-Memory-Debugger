@@ -115,6 +115,6 @@ static void TabFiles() {
         if (l.empty()) { ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextColored(cDim, "Nothing here"); } ImGui::EndTable();
     }
     ImGui::SameLine(0, 8); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1)); ImGui::BeginChild("fi", ImVec2(0, 0), ImGuiChildFlags_Borders); ImGui::PopStyleColor();
-    if (FU.sel < 0 || FU.sel >= (int)FU.list.size()) ImGui::TextColored(cDim, "Click a file to see what is in it, double-click to open it."); else { const Found f = FU.list[FU.sel]; if (f.kind == FK_VEHICLE) VehicleSummary(f); else { ImGui::PushFont(gHead); ImGui::TextWrapped("%s", f.name.c_str()); ImGui::PopFont(); ImGui::TextColored(cDim, "%s, %s", f.from.c_str(), TimeText(f.time).c_str()); if (ImGui::Button("Open")) OpenAny(f.path); ImGui::SameLine(); if (ImGui::Button("Show file")) ShowInFolder(f.path); } }
+    if (FU.sel < 0 || FU.sel >= (int)FU.list.size()) ImGui::TextColored(cDim, "No file selected"); else { const Found f = FU.list[FU.sel]; if (f.kind == FK_VEHICLE) VehicleSummary(f); else { ImGui::PushFont(gHead); ImGui::TextWrapped("%s", f.name.c_str()); ImGui::PopFont(); ImGui::TextColored(cDim, "%s, %s", f.from.c_str(), TimeText(f.time).c_str()); if (ImGui::Button("Open")) OpenAny(f.path); ImGui::SameLine(); if (ImGui::Button("Show file")) ShowInFolder(f.path); } }
     ImGui::EndChild();
 }
