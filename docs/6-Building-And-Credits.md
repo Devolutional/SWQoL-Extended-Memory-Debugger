@@ -21,6 +21,10 @@ The update option looks at the newest release of the repository named in `src/ve
 
 Drafts and pre-releases are not offered to anybody.
 
+## Taking bug reports
+
+`report-server` has a small web server that saves what people send with **Report a bug**. [How to set it up](../report-server/README.md). The program sends to `http://51.81.86.64:8787`. If you publish your own version, put the address of your own server into `REPORT_SERVER` in `src/version.h`, and into the README.
+
 ## Credits and licenses
 
 * **Overlay**: [swQolSuite](https://github.com/PieKing1215/swQolSuite) by PieKing1215, continued by [HvTcCore](https://github.com/HvTcCore/swQolSuite) (v0.2.3-XG.4), with Editor Tools and other changes added. MIT or Apache-2.0, see `overlay/LICENSE-MIT` and `overlay/LICENSE-APACHE`. The list of changes is in `overlay/README.md`. Report problems with this copy to whoever gave it to you, not to the swQolSuite authors.

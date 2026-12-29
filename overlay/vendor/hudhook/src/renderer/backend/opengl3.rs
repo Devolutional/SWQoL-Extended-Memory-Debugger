@@ -5,7 +5,7 @@ use std::mem;
 
 use gl::types::*;
 use imgui::internal::RawWrapper;
-use imgui::{Context, DrawCmd, DrawData, DrawIdx, DrawVert, TextureId};
+use imgui::{BackendFlags, Context, DrawCmd, DrawData, DrawIdx, DrawVert, TextureId};
 use memoffset::offset_of;
 use once_cell::sync::OnceCell;
 use tracing::error;
@@ -82,6 +82,9 @@ impl OpenGl3RenderEngine {
         let texture_heap = TextureHeap::new();
 
         ctx.set_ini_filename(None);
+        // Without this, everything drawn on one layer has to fit into 65535 vertices, and ImGui
+        // aborts the whole game when it does not.
+        ctx.io_mut().backend_flags |= BackendFlags::RENDERER_HAS_VTX_OFFSET;
         ctx.set_renderer_name(String::from(concat!("hudhook-opengl3@", env!("CARGO_PKG_VERSION"))));
 
         Ok(Self {
@@ -163,6 +166,21 @@ impl OpenGl3RenderEngine {
         self.setup_render_state(draw_data);
 
         for cl in draw_data.draw_lists() {
+            // One upload for the whole list, its commands only pick a part of it.
+            self.gl.BufferData(
+                gl::ARRAY_BUFFER,
+                std::mem::size_of_val(cl.vtx_buffer()) as isize,
+                cl.vtx_buffer().as_ptr() as *const c_void,
+                gl::STREAM_DRAW,
+            );
+            self.gl.BufferData(
+                gl::ELEMENT_ARRAY_BUFFER,
+                std::mem::size_of_val(cl.idx_buffer()) as isize,
+                cl.idx_buffer().as_ptr() as *const c_void,
+                gl::STREAM_DRAW,
+            );
+
+            let mut vtx_offset = None;
             for cmd in cl.commands() {
                 match cmd {
                     DrawCmd::Elements { count, cmd_params } => {
@@ -189,18 +207,13 @@ impl OpenGl3RenderEngine {
                             self.texture_heap.get(cmd_params.texture_id).gl_texture,
                         );
 
-                        self.gl.BufferData(
-                            gl::ARRAY_BUFFER,
-                            std::mem::size_of_val(cl.vtx_buffer()) as isize,
-                            cl.vtx_buffer().as_ptr() as *const c_void,
-                            gl::STREAM_DRAW,
-                        );
-                        self.gl.BufferData(
-                            gl::ELEMENT_ARRAY_BUFFER,
-                            std::mem::size_of_val(cl.idx_buffer()) as isize,
-                            cl.idx_buffer().as_ptr() as *const c_void,
-                            gl::STREAM_DRAW,
-                        );
+                        // The indices have 16 bits and count from the command's own first vertex.
+                        // Moving the attributes instead of using glDrawElementsBaseVertex works
+                        // with every OpenGL 3.
+                        if vtx_offset != Some(cmd_params.vtx_offset) {
+                            vtx_offset = Some(cmd_params.vtx_offset);
+                            self.set_vertex_attributes(cmd_params.vtx_offset);
+                        }
 
                         self.gl.DrawElements(
                             gl::TRIANGLES,
@@ -215,6 +228,7 @@ impl OpenGl3RenderEngine {
                     },
                     DrawCmd::ResetRenderState => {
                         self.setup_render_state(draw_data);
+                        vtx_offset = None;
                     },
                     DrawCmd::RawCallback { callback, raw_cmd } => callback(cl.raw(), raw_cmd),
                 }
@@ -264,13 +278,19 @@ impl OpenGl3RenderEngine {
         self.gl.EnableVertexAttribArray(self.position_loc);
         self.gl.EnableVertexAttribArray(self.uv_loc);
         self.gl.EnableVertexAttribArray(self.color_loc);
+        self.set_vertex_attributes(0);
+    }
+
+    /// Makes index 0 mean the vertex number `vtx_offset` of the bound buffer.
+    unsafe fn set_vertex_attributes(&self, vtx_offset: usize) {
+        let first = vtx_offset * mem::size_of::<DrawVert>();
         self.gl.VertexAttribPointer(
             self.position_loc,
             2,
             gl::FLOAT,
             gl::FALSE,
             mem::size_of::<DrawVert>() as GLint,
-            offset_of!(DrawVert, pos) as *const c_void,
+            (first + offset_of!(DrawVert, pos)) as *const c_void,
         );
         self.gl.VertexAttribPointer(
             self.uv_loc,
@@ -278,7 +298,7 @@ impl OpenGl3RenderEngine {
             gl::FLOAT,
             gl::FALSE,
             mem::size_of::<DrawVert>() as GLint,
-            offset_of!(DrawVert, uv) as *const c_void,
+            (first + offset_of!(DrawVert, uv)) as *const c_void,
         );
         self.gl.VertexAttribPointer(
             self.color_loc,
@@ -286,7 +306,7 @@ impl OpenGl3RenderEngine {
             gl::UNSIGNED_BYTE,
             gl::TRUE,
             mem::size_of::<DrawVert>() as GLint,
-            offset_of!(DrawVert, col) as *const c_void,
+            (first + offset_of!(DrawVert, col)) as *const c_void,
         );
     }
 }

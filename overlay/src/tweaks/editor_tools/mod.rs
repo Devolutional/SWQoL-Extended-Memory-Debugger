@@ -559,19 +559,45 @@ impl Painter<'_> {
     }
 
     fn path(&self, matrix: &Mat4, points: &[[f64; 3]], color: ImColor32, thickness: f32) {
+        let points: Vec<_> = points.iter().map(|p| self.view.from_camera(Self::world(matrix, *p))).collect();
+        // One connected line takes half the vertices of separate ones. It only breaks where it leaves the window.
+        let mut line: Vec<[f32; 2]> = Vec::with_capacity(points.len());
+        let mut end = None;
+        let flush = |line: &mut Vec<[f32; 2]>| {
+            let line = std::mem::take(line);
+            if line.len() > 1 {
+                self.list.add_polyline(line, color).thickness(thickness).build();
+            }
+        };
         for pair in points.windows(2) {
-            self.segment(matrix, pair[0], pair[1], color, thickness);
+            let Some([a, b]) = self.view.clip_line(pair[0], pair[1], self.aspect()) else { continue };
+            if end != Some(a) {
+                flush(&mut line);
+                line.extend(self.pixel(a));
+            }
+            line.extend(self.pixel(b));
+            end = Some(b);
         }
+        flush(&mut line);
     }
 
-    /// The visible part of a triangle.
-    fn fill(&self, matrix: &Mat4, corners: [[f64; 3]; 3], color: ImColor32) {
-        let corners = corners.map(|p| self.view.from_camera(Self::world(matrix, p)));
+    /// The visible part of a flat shape without dents.
+    fn fill(&self, matrix: &Mat4, corners: &[[f64; 3]], color: ImColor32) {
+        let corners: Vec<_> = corners.iter().map(|p| self.view.from_camera(Self::world(matrix, *p))).collect();
         let shape = self.view.clip_shape(&corners, self.aspect());
-        let shape: Vec<_> = shape.into_iter().filter_map(|p| self.pixel(p)).collect();
-        for i in 2..shape.len() {
-            self.list.add_triangle(shape[0], shape[i - 1], shape[i], color).filled(true).build();
+        let mut shape: Vec<_> = shape.into_iter().filter_map(|p| self.pixel(p)).collect();
+        if shape.len() < 3 {
+            return;
         }
+        // ImGui smooths the edge on the outside only when the corners go clockwise.
+        let area: f32 = (0..shape.len())
+            .map(|i| (shape[i], shape[(i + 1) % shape.len()]))
+            .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+            .sum();
+        if area < 0. {
+            shape.reverse();
+        }
+        self.list.add_polyline(shape, color).filled(true).build();
     }
 
     /// An arrow from the center of lift, `size` voxels long.
@@ -682,8 +708,7 @@ impl Painter<'_> {
         let (low, high) = ([0, 2].map(|i| water.min[i] - margin), [0, 2].map(|i| water.max[i] + margin));
         let at = |x: f64, z: f64| [x, water.height, z];
         let corners = [at(low[0], low[1]), at(high[0], low[1]), at(high[0], high[1]), at(low[0], high[1])];
-        self.fill(matrix, [corners[0], corners[1], corners[2]], blue(26));
-        self.fill(matrix, [corners[0], corners[2], corners[3]], blue(26));
+        self.fill(matrix, &corners, blue(26));
         for i in 0..=LINES {
             let mix = |axis: usize| low[axis] + (high[axis] - low[axis]) * f64::from(i) / f64::from(LINES);
             let (alpha, width) = if i % LINES == 0 { (200, 2.) } else { (60, 1.) };
@@ -906,8 +931,13 @@ impl Painter<'_> {
         let rim: Vec<_> = (-steps..=steps)
             .map(|i| point(reach * f64::from(i) / f64::from(steps), radius))
             .collect();
-        for pair in rim.windows(2) {
-            self.fill(matrix, [joint.pivot, pair[0], pair[1]], glass);
+        // More than half a turn has a dent at the pivot, so each side is a shape of its own.
+        #[allow(clippy::cast_sign_loss)]
+        let middle = steps as usize;
+        for side in [&rim[..=middle], &rim[middle..]] {
+            let mut fan = vec![joint.pivot];
+            fan.extend(side);
+            self.fill(matrix, &fan, glass);
         }
         self.path(matrix, &rim, color, 2.);
         // Spokes make the plane readable from the side.

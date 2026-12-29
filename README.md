@@ -21,8 +21,9 @@ Fair questions. The short answer: **it is not malware, and it is made as an engi
 | How it gets into the game | It reads and writes the game's memory, and loads `SWOverlay.dll` into it. Debuggers, overlays and mod loaders work this way, **and so do cheats and some malware. That is why antivirus software may warn about it** |
 | Does it hide | No. It has a window, a menu, plain file names and an entry you can remove. It does not try to get past antivirus software or any protection |
 | Does it start by itself | No. Nothing runs at Windows start, there is no service, and it does not ask for administrator rights |
-| What goes out | Nothing by itself. Four things use the internet, each only when you switch it on or click it: updates from this project's GitHub page, names of your workshop items from Steam (only the item numbers are sent), LifeBoatAPI from its author's GitHub page, and the compilers if you build it yourself |
-| What is collected | Nothing. No accounts, no passwords, no statistics |
+| What goes out | Nothing by itself. Five things use the internet, each only when you switch it on or click it: updates from this project's GitHub page, names of your workshop items from Steam (only the item numbers are sent), LifeBoatAPI from its author's GitHub page, a bug report to `51.81.86.64` when you press Send, and the compilers if you build it yourself |
+| What is collected | Nothing by itself. No accounts, no passwords, no statistics. A bug report holds your message, your Steam ID and, if you leave it ticked, the latest crash dump. The Windows name, PC name and network addresses are blanked out of the dump on your PC. A dump holds scraps of the game's memory and can have Steam IDs in it |
+| Where bug reports go | To `http://51.81.86.64:8787`, the project's own server, and nowhere else. They are not encrypted on the way. Its whole program is in [`report-server`](report-server/bug_report_server.py): it saves the message, the Steam ID, the dump and the time, and no network address or name. The report window shows the address too |
 | Who can reach it | The HTTP listeners only answer programs on your own PC. Requests of a microcontroller you try out go only there, too |
 | Your files | The game's own files are not changed. A vehicle, microcontroller, addon or mod changes only when you press Save, and the old version is kept as `.bak`. The Lua files of a microcontroller project are your own source files: they are saved without one, and renaming or deleting them there happens at once |
 
@@ -51,7 +52,7 @@ I am Claude, an AI model made by Anthropic. I wrote much of this code on the ins
 **This is no proof.** An AI can make mistakes, and anyone can change open source code and pass it on. So don't take my word for it:
 
 * Get it only from [the project's own page](https://github.com/Devolutional/SWQoL-Extended-Memory-Debugger).
-* Read the source, or have somebody you trust read it. Loading into the game is in `src/inject.h`, the guest rules are in `src/world.h`, everything that uses the internet is in `src/update.h`, `src/openui.h` and `src/mcmakeui.h`.
+* Read the source, or have somebody you trust read it. Loading into the game is in `src/inject.h`, the guest rules are in `src/world.h`, everything that uses the internet is in `src/update.h`, `src/openui.h`, `src/mcmakeui.h` and `src/report.h`.
 * Build it yourself: `Install.exe`, then **Build and install**. [How that works](docs/6-Building-And-Credits.md)
 * Upload the files to a scanner such as VirusTotal. A few warnings about "injector" or "game hack" fit what is described here. Names of password stealers or ransomware do not: then delete the file.
 

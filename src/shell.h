@@ -58,7 +58,7 @@ static void Inspector(const Vehicle& v);
 // ---- pages
 struct Page { int id; const char* name; const char* find; int icon; bool vehicle, inspector; };  // vehicle: shows the one chosen in the header
 struct PageGroup { const char* name; std::vector<Page> pages; };
-enum { IC_HOME, IC_BLOCK, IC_NODES, IC_CHIP, IC_DROP, IC_BOLT, IC_GEAR, IC_MAP, IC_WARN, IC_GLOBE, IC_PERSON, IC_RADIO, IC_TABLE, IC_CLASS, IC_CALL, IC_HEX, IC_PLOT, IC_WEB, IC_YOU, IC_METER, IC_LAYERS, IC_FOLDER, IC_PUZZLE, IC_THEME };
+enum { IC_HOME, IC_BLOCK, IC_NODES, IC_CHIP, IC_DROP, IC_BOLT, IC_GEAR, IC_MAP, IC_WARN, IC_GLOBE, IC_PERSON, IC_RADIO, IC_TABLE, IC_CLASS, IC_CALL, IC_HEX, IC_PLOT, IC_WEB, IC_YOU, IC_METER, IC_LAYERS, IC_FOLDER, IC_PUZZLE, IC_THEME, IC_BUG };
 static const std::vector<PageGroup>& Pages() {
     static const std::vector<PageGroup> g = {
         {"Vehicle", {{TAB_OVERVIEW, "Vehicle editor", "overview bodies mass 3d view block map pipes flight float radar", IC_BLOCK, true, true}, {TAB_MAKE, "MC creator", "microcontroller mc lua script simulate monitor touch lifeboat logic new", IC_CHIP, false, false}}},
@@ -100,11 +100,12 @@ static void Icon(ImDrawList* d, int ic, ImVec2 p, float s, ImU32 c) {  // p: top
         case IC_HEX: for (float y : {3.f, 8.f, 13.f}) for (float x : {2.5f, 6.2f, 9.8f, 13.5f}) D(x, y, ((int)(x + y) & 1) ? 1.5f : 0.8f); break;
         case IC_PLOT: poly({{2, 2}, {2, 14}, {14, 14}}); poly({{4, 11}, {7, 7}, {9.5f, 9.5f}, {13.5f, 3.5f}}); break;
         case IC_THEME: O(8, 8, 6.3f); D(5.6f, 6, 1.1f); D(9.2f, 5, 1.1f); D(11.4f, 8, 1.1f); D(5.6f, 10.2f, 1.1f); break;
+        case IC_BUG: R(5, 5, 11, 13.5f); L(8, 7.5f, 8, 13.5f); L(6, 5, 4.8f, 2.5f); L(10, 5, 11.2f, 2.5f); for (float y : {6.5f, 9.3f, 12.f}) { L(5, y, 2, y); L(11, y, 14, y); } break;
         case IC_WEB: R(1.5f, 2.5f, 14.5f, 13.5f); L(1.5f, 5.8f, 14.5f, 5.8f); D(3.7f, 4.2f, 0.8f); D(6, 4.2f, 0.8f); break;
     }
 }
 
-static int gPage = TAB_OVERVIEW; static bool gJump = false;
+static int gPage = TAB_OVERVIEW; static bool gJump = false, gReportAsk = false;
 static void Sidebar(float w, bool narrow) {
     const float fs = ImGui::GetFontSize(), row = fs * 1.62f; auto* dl = ImGui::GetWindowDrawList();
     const ImVec2 o = ImGui::GetWindowPos();
@@ -120,7 +121,7 @@ static void Sidebar(float w, bool narrow) {
     { float c = fs * 0.32f; ImVec2 q(p.x + (narrow ? sz.x / 2 - c * 0.3f : fs * 0.8f), p.y + sz.y / 2 - c * 0.3f); dl->AddCircle(q, c, ImGui::GetColorU32(cDim), 0, 1.5f); dl->AddLine(ImVec2(q.x + c * 0.75f, q.y + c * 0.75f), ImVec2(q.x + c * 1.6f, q.y + c * 1.6f), ImGui::GetColorU32(cDim), 1.8f); }
     if (!narrow) { dl->AddText(ImVec2(p.x + fs * 1.6f, p.y + (sz.y - fs) / 2), ImGui::GetColorU32(cDim), "Go to"); ImVec2 t = ImGui::CalcTextSize("Ctrl K"); dl->AddText(ImVec2(p.x + sz.x - t.x - fs * 0.6f, p.y + (sz.y - fs) / 2), ThMixU(TC_DIM, TC_FIELD, .4f), "Ctrl K"); } else Tip("Go to a page, vehicle, block, class or function (Ctrl K)");
     // pages
-    const float foot = row * 2 + pad * 1.5f;
+    const float foot = row * 3 + pad * 1.5f;
     ImGui::SetCursorPos(ImVec2(0, pad * 2 + row));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, fs * 0.08f));
     ImGui::BeginChild("nav", ImVec2(w - 1, ImGui::GetWindowHeight() - pad * 2 - row - foot), 0, ImGuiWindowFlags_NoScrollbar);
@@ -146,12 +147,12 @@ static void Sidebar(float w, bool narrow) {
         }
     }
     ImGui::EndChild(); ImGui::PopStyleVar(2);
-    // foot: overlay and settings
-    auto foot1 = [&](const char* id, const char* label, ImU32 dot, float y) {
+    // foot: overlay, bug report and settings
+    auto foot1 = [&](const char* id, const char* label, ImU32 dot, float y, int icon = -1) {
         ImGui::SetCursorPos(ImVec2(pad, y)); ImVec2 q = ImGui::GetCursorScreenPos(), e(q.x + w - pad * 2, q.y + row);
         bool r = ImGui::InvisibleButton(id, ImVec2(w - pad * 2, row)); if (ImGui::IsItemHovered()) dl->AddRectFilled(q, e, ImGui::GetColorU32(ImGuiCol_FrameBg), 5);
         const float is = fs * 0.95f, x = narrow ? (q.x + e.x) / 2 : q.x + fs * 0.45f + is / 2;
-        if (dot) dl->AddCircleFilled(ImVec2(x, q.y + row / 2), fs * 0.26f, dot); else { for (int i = 0; i < 3; ++i) { float yy = q.y + row / 2 + (i - 1) * fs * 0.3f, kx = x + (i == 1 ? 1 : -1) * fs * 0.15f; dl->AddLine(ImVec2(x - is / 2, yy), ImVec2(x + is / 2, yy), ImGui::GetColorU32(cDim), 1.5f); dl->AddCircleFilled(ImVec2(kx, yy), fs * 0.13f, ImGui::GetColorU32(cDim)); } }
+        if (icon >= 0) Icon(dl, icon, ImVec2(x - is / 2, q.y + (row - is) / 2), is, ImGui::GetColorU32(cDim)); else if (dot) dl->AddCircleFilled(ImVec2(x, q.y + row / 2), fs * 0.26f, dot); else { for (int i = 0; i < 3; ++i) { float yy = q.y + row / 2 + (i - 1) * fs * 0.3f, kx = x + (i == 1 ? 1 : -1) * fs * 0.15f; dl->AddLine(ImVec2(x - is / 2, yy), ImVec2(x + is / 2, yy), ImGui::GetColorU32(cDim), 1.5f); dl->AddCircleFilled(ImVec2(kx, yy), fs * 0.13f, ImGui::GetColorU32(cDim)); } }
         if (!narrow) dl->AddText(ImVec2(q.x + fs * 1.95f, q.y + (row - fs) / 2), ImGui::GetColorU32(ThMix(TC_TEXT, TC_DIM, .5f)), label); else Tip("%s", label);
         return r;
     };
@@ -164,7 +165,8 @@ static void Sidebar(float w, bool narrow) {
     static bool warned = false; if (old && !warned) ImGui::OpenPopup("overlay"); warned = old;  // say why it did not load
     ImGui::SetNextWindowPos(ImVec2(o.x + w + 6, o.y + ImGui::GetWindowHeight() - pad), ImGuiCond_Always, ImVec2(0, 1));
     if (ImGui::BeginPopup("overlay")) { OverlayPopup(ov); ImGui::EndPopup(); }
-    if (foot1("set", "Settings", 0, y + row)) ImGui::OpenPopup("settings");
+    if (foot1("bug", "Report a bug", 0, y + row, IC_BUG)) gReportAsk = true;
+    if (foot1("set", "Settings", 0, y + row * 2)) ImGui::OpenPopup("settings");
     ImGui::SetNextWindowPos(ImVec2(o.x + w + 6, o.y + ImGui::GetWindowHeight() - pad), ImGuiCond_Always, ImVec2(0, 1));
     if (ImGui::BeginPopup("settings")) {
         ImGui::TextColored(cDim, "Theme"); ThemeCombo(fs * 12);

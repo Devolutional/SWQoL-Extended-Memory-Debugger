@@ -424,6 +424,14 @@ May crash the game. Save first.
 
 ## Overlay
 
+### Report a bug
+
+At the bottom of the left bar. Write what went wrong and press **Send**. The latest crash dump goes with it unless you untick it: the newest `.dmp` in the game's folder, or in `%LOCALAPPDATA%\CrashDumps`, up to 20 MB. Its date is shown, so you can leave out one that has nothing to do with it.
+
+The report is marked with your Steam ID, which the window shows: that of the account signed in to Steam, or else of the last one used. Nothing more is sent. Before a dump leaves your PC, the Windows name, the PC name and network addresses in it are overwritten. Steam IDs in it are not. Your message is sent as you wrote it.
+
+Reports go to `http://51.81.86.64:8787`, the project's own server, without encryption on the way. It saves the message, the Steam ID, the dump and the time, but no network address and no name. Its program is in `report-server`. To send yours somewhere else, write another address into `report_server.txt` next to the program.
+
 ### Settings
 
 Save or load all settings, go back to the overlay's defaults, or switch every change off with *Back to the unchanged game*. *Unload the overlay* takes it out of the game. It also lists tweaks left off because another mod already changes the same thing.

@@ -1275,6 +1275,7 @@ static void BuildShow() { BU.show = true; gMap3.forget(); MU.shown.clear(); }
 
 #include "hints.h"
 #include "shell.h"
+#include "report.h"
 #include "mcmakeui.h"
 #include "themeui.h"
 static bool SidePanelOn() { return PF.inspector; }  // the Memory page always has something to show there
@@ -1355,7 +1356,7 @@ static void Frame() {
     ImGui::BeginChild("status", ImVec2(vp->WorkSize.x, foot), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     StatusBar(foot);
     ImGui::EndChild();
-    QuickJump();
+    QuickJump(); ReportWindow();
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && GImGui->OpenPopupStack.Size) ImGui::ClosePopupToLevel(0, true);
     if (ImGui::GetTime() < S.toastUntil) {
         ImVec2 sz = ImGui::CalcTextSize(S.toast.c_str());
