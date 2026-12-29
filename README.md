@@ -1,5 +1,12 @@
 # SWQoL + Memory Live Editor
 
+## WARNING ##
+* This tool breaks EULA as soon as it is loaded, inheriting SWQoL Overlay. Use of this, can and will result in the game ban of your account, resulting in multiplayer restriction.
+* This tool has checks in place to restrict access in locally hosted servers, and fully restricted in dedicated instances.
+* This tool has the ability to save vehicle files loaded in the world.
+
+** I do not condone any foul play, as the intention of this project is to data mine and a AIO tool for general stormworks debugging through composite radios, radar visualization, while keeping time management at a priority. **
+
 Two tools for Stormworks: Build and Rescue in one package: a window next to the game that shows and edits what is inside it, and a menu inside the game with tools for the vehicle editor.
 
 ## Is this a cheat, or malware?
