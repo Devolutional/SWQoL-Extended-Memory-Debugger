@@ -22,7 +22,9 @@ static std::string RunTitle(const PipeRun& r) {
     const std::string who = r.sources.size() > 1 ? r.from.substr(0, r.from.find(", ")) + Fmt(" and %d more", (int)r.sources.size() - 1) : r.from;
     return r.live ? Fmt("%.1f RPS", fabsf(r.rps) < .05f ? 0 : r.rps) + (who.empty() ? ", nothing drives it" : " from " + who) : who.empty() ? "Shaft, nothing drives it" : "Shaft from " + who;
 }
-static std::string RunState(const PipeRun& r) { return r.live && !r.torque ? Fmt("%s, %.1f atm, %.0f\xC2\xB0""C", r.box.text(3).c_str(), r.box.pressure(), r.box.temp) : ""; }
+// Both pressures when a pump holds them apart.
+static std::string RunAtm(const PipeRun& r) { return r.high - r.low < .05f ? Fmt("%.1f atm", r.high) : Fmt("%.1f to %.1f atm", r.low, r.high); }
+static std::string RunState(const PipeRun& r) { return r.live && !r.torque ? Fmt("%s, %s, %.0f\xC2\xB0""C", r.box.text(3).c_str(), RunAtm(r).c_str(), r.box.temp) : ""; }
 // The slots that decide what a block does to a run, such as the switch of a valve: on/off and number inputs.
 template <class F> static void RunLogic(const Vehicle& v, const PipeRun& r, F f) {
     std::vector<int> seen; auto one = [&](int comp) { if (std::find(seen.begin(), seen.end(), comp) != seen.end()) return; seen.push_back(comp); auto& c = v.comps[comp]; for (int i = c.slot0; i < c.slot0 + c.slotN; ++i) { auto& s = v.slots[i]; if (s.kind <= K_COMPOSITE && s.exists && (s.source >= 0 || !s.targets.empty())) f(comp, i); } };
@@ -71,7 +73,7 @@ template <class L, class P> static std::string PipesDraw(const Vehicle& v, bool 
             if (hov) { const float x = b.x - a.x, y = b.y - a.y, k = std::max(0.f, std::min(1.f, ((mouse.x - a.x) * x + (mouse.y - a.y) * y) / std::max(.01f, x * x + y * y))), u = mouse.x - a.x - x * k, z = mouse.y - a.y - y * k; if (u * u + z * z < best) { best = u * u + z * z; over = i; } }
         }
         for (auto& e : r.ends) { ImVec2 a; if (spot({(float)e.cell.x, (float)e.cell.y, (float)e.cell.z}, a)) { const bool src = std::find(r.sources.begin(), r.sources.end(), e.comp) != r.sources.end(); dl->AddCircleFilled(a, src ? 7.f : 4.5f, c); if (src) dl->AddCircle(a, 9.5f, (c & 0xFF000000) | 0xFFFFFF, 0, 1.6f); } }
-        if (any && PU.names && !r.bare && (hot < 0 || i == hot)) names.push_back({mid, RunTitle(r) + (r.live && !r.torque && r.box.total >= .05f ? Fmt("  %.1f atm", r.box.pressure()) : ""), c, r.pipes.size() + r.ends.size(), i == hot});
+        if (any && PU.names && !r.bare && (hot < 0 || i == hot)) names.push_back({mid, RunTitle(r) + (r.live && !r.torque && r.box.total >= .05f ? "  " + RunAtm(r) : ""), c, r.pipes.size() + r.ends.size(), i == hot});
     }
     if (hot >= 0 && hot < (int)m.runs.size()) RunLogic(v, m.runs[hot], [&](int comp, int i) {   // the wires that switch what is on it, and those that read it
         auto one = [&](int out, int in) { auto &a = v.slots[out], &b = v.slots[in]; const u32 c = ImGui::ColorConvertFloat4ToU32(KindColor(b.kind)); line({(float)a.pos.x, (float)a.pos.y, (float)a.pos.z}, {(float)b.pos.x, (float)b.pos.y, (float)b.pos.z}, c, 1.8f); };

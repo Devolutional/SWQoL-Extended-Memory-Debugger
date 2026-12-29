@@ -2,14 +2,14 @@
 
 [Back to the overview](../README.md) | Previous: [Every section explained](2-Every-Section.md) | Next: [How it works and its limits](4-How-It-Works.md)
 
-* [Building in the block map](#building-in-the-block-map)
+* [Building in the block editor](#building-in-the-block-editor)
 * [Saving a vehicle from the world](#saving-a-vehicle-from-the-world)
 * [Component mods](#component-mods)
 * [Changing the running game](#changing-the-running-game)
 
-## Building in the block map
+## Building in the block editor
 
-Open a vehicle with **Edit blocks** on the *Block map* page, or from the *Files* page. You work on the vehicle's file. The one in the game stays as it is until you press **Replace in game** or spawn it again.
+Open a vehicle with **Edit blocks** in the vehicle editor, or from the *Files* page. You work on the vehicle's file. The one in the game stays as it is until you press **Replace in game** or spawn it again.
 
 | Tool | What it does |
 |---|---|
@@ -29,6 +29,7 @@ For each block:
 
 * **Properties**: name, settings, colors, and any other value the block can save
 * **Internal state**: what it starts with when it spawns, such as a battery's charge or a button that is already on
+* **Open its microcontroller**, for a microcontroller: opens it in the MC creator, and saving there puts it back into the vehicle
 * **Wires**: its logic nodes and what they are connected to. Connect, disconnect, or jump to the block at the other end
 * **XML**: the block as text. *Use this XML* puts it in
 
@@ -42,7 +43,7 @@ For each block:
 
 Any vehicle that is loaded can be written into a vehicle file: one you forgot to save, one an addon spawned, or one in a server you joined.
 
-1. Pick the vehicle on the *Overview* page and press **Save as file...**, or right-click it in the list. On the *World map* it is the *Save* button.
+1. Pick the vehicle at the top of the vehicle editor and press **Save as file...**, or right-click it in the list. On the *World map* it is the *Save* button.
 2. Choose a name. In `data\vehicles`, where the window starts, the game finds it at every workbench.
 
 The game's own function writes it, the one it saves worlds with. So the file has everything: blocks, paint, properties, microcontrollers with their scripts, and wires. Switches and values are as they were at that moment. **Open in the block editor** does the same without a file.
@@ -89,12 +90,12 @@ Tick **Allow editing** first.
 
 Without the Live Editor, the host makes you an admin by typing `?add_admin` and your number in the chat. The page shows the number. The server itself does not check rights for health, items and positions, so this program does.
 
-To change a vehicle for everybody, edit its file in the block map, save it, and spawn it at a workbench. Or let the host use the Live Editor: in the host's own world everything can be changed.
+To change a vehicle for everybody, edit its file in the block editor, save it, and spawn it at a workbench. Or let the host use the Live Editor: in the host's own world everything can be changed.
 
 ### Vehicles, the player and the game
 
-* **Block inputs and outputs** (Logic nodes, the Inspector, Radios, and the *Inputs* button on Fluids, Electric and Torque): works like on the Microcontrollers page. An input stays at what you set, no matter what is wired to it. An output passes your value on to everything wired to it. Outputs that nothing reads can't be set.
-* **Internal state**: what a block or microcontroller element remembers from tick to tick. Use the **State** button on Logic nodes, *Internal state* in the Inspector, or the tab of that name on the Microcontrollers page. Names come from the game's save code. *Unnamed* adds the values the game's code uses without a name, and *Changing* shows only those that move, to find out what they do. A value the game works out every tick goes back at once unless you tick **Keep**. Pointers, list sizes and the block's place are left out, because changing them crashes the game.
+* **Block inputs and outputs** (Logic, Properties, Radios, and the *Inputs* button on Fluids, Electric and Torque): works like on the Microcontrollers tab. An input stays at what you set, no matter what is wired to it. An output passes your value on to everything wired to it. Outputs that nothing reads can't be set.
+* **Internal state**: what a block or microcontroller element remembers from tick to tick. Use the **State** button on the Logic tab, or *Internal state* in Properties and on the Microcontrollers tab. Names come from the game's save code. *Unnamed* adds the values the game's code uses without a name, and *Changing* shows only those that move, to find out what they do. A value the game works out every tick goes back at once unless you tick **Keep**. Pointers, list sizes and the block's place are left out, because changing them crashes the game.
 * **Fluids**: *Change* sets the litres of each fluid and the temperature of a pipe run, tank or room, or fills and empties it. **Electric**: charge of each battery, or the whole circuit. **Torque**: speed of a shaft or modular engine. The game moves on from there, unless you tick **Keep**.
 * **Player**: *Breath*, *Warmth*, *Dryness* and *Radiation* change by themselves, so keep them if they should stay. *No damage*, *Noclip* and *Endless ammo* are the game's own settings and count for everybody.
 * **Settings, physics constants, time and weather** act at once. The game saves settings and constants with the world. **Reset all** puts the physics back to normal.
@@ -102,6 +103,8 @@ To change a vehicle for everybody, edit its file in the block map, save it, and 
 * Money and research points are saved with the world too.
 
 ### Microcontrollers and NPCs
+
+This is about the ones running in the game. To build one or change its file, use the [MC creator](7-Microcontrollers.md).
 
 **Microcontrollers**: click an element. *Inputs and outputs* lists its ports and settings.
 

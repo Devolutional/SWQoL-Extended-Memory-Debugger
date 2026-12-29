@@ -8,8 +8,10 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include "model.h"
+#include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <thread>
 
 enum HttpSide { HTTP_SERVER, HTTP_CLIENT };
 
@@ -356,3 +358,31 @@ inline std::string HttpTest(int port, const std::string& target) {
     closesocket(s);
     return out;
 }
+
+// async.httpGet of the microcontroller simulator: the request the game sends, with the answers the game gives (compared on a server).
+inline std::string HttpAsk(int port, const std::string& url, double limit = 1) {
+    const char* refused = "connect(): Connection refused"; if (port < 1 || port > 65535) return refused;
+    const ULONGLONG end = GetTickCount64() + (ULONGLONG)(limit * 1000); SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); if (s == INVALID_SOCKET) return refused;
+    struct Close { SOCKET s; ~Close() { closesocket(s); } } shut{s}; u_long nb = 1; ioctlsocket(s, FIONBIO, &nb);
+    auto wait = [&](bool write) { const ULONGLONG t = GetTickCount64(); if (t >= end) return 0; fd_set a, b; FD_ZERO(&a); FD_ZERO(&b); FD_SET(s, &a); FD_SET(s, &b); const long ms = (long)(end - t); timeval tv{ms / 1000, ms % 1000 * 1000}; const int n = select(0, write ? nullptr : &a, write ? &a : nullptr, &b, &tv); return n <= 0 ? 0 : FD_ISSET(s, &a) ? 1 : -1; };
+    sockaddr_in to{}; to.sin_family = AF_INET; to.sin_port = htons((u_short)port); to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(s, (sockaddr*)&to, sizeof to) && (WSAGetLastError() != WSAEWOULDBLOCK || wait(true) != 1)) return refused;   // Windows itself needs longer than the limit to report a closed port
+    const std::string q = "GET " + url + " HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: identity\r\nConnection: close\r\nContent-type: application/x-www-form-urlencoded\r\nAccept: text/plain\r\n\r\n";
+    for (size_t at = 0; at < q.size();) { const int n = send(s, q.data() + at, (int)(q.size() - at), 0); if (n > 0) at += n; else if (WSAGetLastError() != WSAEWOULDBLOCK) return "Connection closed unexpectedly"; else if (wait(true) != 1) return "timeout"; }
+    std::string in; size_t body = std::string::npos, want = std::string::npos;
+    while (in.size() < (4u << 20)) {
+        if (body == std::string::npos && (body = in.find("\r\n\r\n")) != std::string::npos) { body += 4; std::string h = in.substr(0, body); for (char& c : h) c = (char)tolower((u8)c); const size_t l = h.find("\r\ncontent-length:"); if (l != std::string::npos) want = (size_t)strtoul(h.c_str() + l + 17, nullptr, 10); }
+        if (body != std::string::npos && want != std::string::npos && in.size() - body >= want) { in.resize(body + want); break; }
+        char b[16384]; const int n = recv(s, b, sizeof b, 0); if (n > 0) { in.append(b, n); continue; } if (n == 0 || WSAGetLastError() != WSAEWOULDBLOCK) break; if (!wait(false)) return "timeout";
+    }
+    return body == std::string::npos || in.size() <= body ? "Connection closed unexpectedly" : in.substr(body);
+}
+// Sends them on a thread of its own, one after the other.
+struct HttpAsker {
+    ~HttpAsker() { { std::lock_guard<std::mutex> g(mu); quit = true; } cv.notify_all(); if (th.joinable()) th.join(); }
+    void send(int p, const std::string& u) { std::lock_guard<std::mutex> g(mu); if (!th.joinable()) th = std::thread([this] { run(); }); port = p; url = u; ++want; cv.notify_all(); }
+    bool done(std::string& r) { std::lock_guard<std::mutex> g(mu); if (have != want) return false; r = reply; return true; }
+private:
+    std::mutex mu; std::condition_variable cv; std::thread th; bool quit = false; unsigned want = 0, have = 0; int port = 0; std::string url, reply;
+    void run() { std::unique_lock<std::mutex> g(mu); while (!quit) { if (have == want) { cv.wait(g); continue; } const unsigned n = want; const int p = port; const std::string u = url; g.unlock(); std::string r = HttpAsk(p, u); g.lock(); if (n == want) { reply = std::move(r); have = n; } } }
+};

@@ -258,17 +258,19 @@ private:
         return true;
     }
 
+public:
     struct RawSide { V3i cell; int side, turn; int m[9]; int shape; };
+    static void sideMatrix(RawSide& q) {   // the matrix the game makes from direction and rotation
+        static const int A[6][3] = {{0, -1, 0}, {0, 1, 0}, {1, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {1, 0, 0}}, C[6][3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, -1, 0}, {0, 1, 0}};
+        if (q.side < 0 || q.side > 5) { q.shape = 0; return; }
+        q.m[3 + q.side / 2] = q.side & 1 ? -1 : 1; const int t = q.turn & 3;
+        for (int i = 0; i < 3; ++i) { const int x = A[q.side][i], z = C[q.side][i]; q.m[i] = t == 0 ? x : t == 1 ? -z : t == 2 ? -x : z; q.m[6 + i] = t == 0 ? z : t == 1 ? x : t == 2 ? -z : -x; }
+    }
+private:
     void surfaces(const Proc& P, const Def& d, V3 mir, Look& k) const {
         std::vector<RawSide> all; const bool file = d.shape != nullptr;
-        if (file) {   // the matrices the game makes from direction and rotation
-            static const int A[6][3] = {{0, -1, 0}, {0, 1, 0}, {1, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {1, 0, 0}}, C[6][3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, -1, 0}, {0, 1, 0}};
-            for (auto& s : d.shape->sides) {
-                RawSide q{s.at, s.side, s.turn, {}, s.shape}; if (s.side < 0 || s.side > 5) { q.shape = 0; all.push_back(q); continue; }
-                q.m[3 + s.side / 2] = s.side & 1 ? -1 : 1; const int t = s.turn & 3;
-                for (int i = 0; i < 3; ++i) { const int x = A[s.side][i], z = C[s.side][i]; q.m[i] = t == 0 ? x : t == 1 ? -z : t == 2 ? -x : z; q.m[6 + i] = t == 0 ? z : t == 1 ? x : t == 2 ? -z : -x; }
-                all.push_back(q);
-            }
+        if (file) {
+            for (auto& s : d.shape->sides) { RawSide q{s.at, s.side, s.turn, {}, s.shape}; sideMatrix(q); all.push_back(q); }
         } else {
             struct { u64 p; u32 cap, head, n; } r;
             if (!P.read(d.addr + DEF_SURFACES, &r, 20) || !Proc::isPtr(r.p) || !r.n || r.n > 4096 || r.cap > 65536 || r.n > r.cap) return;

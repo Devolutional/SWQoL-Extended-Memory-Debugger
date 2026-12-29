@@ -283,7 +283,7 @@ static void BuildTab() {
     }
     ImGui::SameLine(0, fs); if (ImGui::Button("Check")) { BU.problems = BuCheck(); ImGui::OpenPopup("check"); } if (ImGui::BeginPopup("check")) { ImGui::TextUnformatted(BU.problems.c_str()); ImGui::EndPopup(); }
     ImGui::SameLine(0, fs); if (ImGui::Button("Close file")) { if (BU.f.dirty) { BU.ask = true; BU.next.clear(); } else { BU.open = BU.show = false; BU.v.reset(); BU.sel.clear(); gMap3.forget(); MU.shown.clear(); return; } }
-    ImGui::SameLine(); if (ImGui::Button("Live vehicle")) { BU.show = false; gMap3.forget(); MU.shown.clear(); return; } Tip("Back to the block map of the running game. The file stays open.");
+    ImGui::SameLine(); if (ImGui::Button("Live vehicle")) { BU.show = false; gMap3.forget(); MU.shown.clear(); return; } Tip("Back to the vehicle in the running game. The file stays open.");
     if (BU.ask) { ImGui::OpenPopup("Not saved"); BU.ask = false; }
     if (ImGui::BeginPopupModal("Not saved", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("%s has changes that are not saved.", BU.f.name.c_str()); bool go = false;
@@ -298,11 +298,11 @@ static void BuildTab() {
     if (S.map3Body >= (int)v.bodies.size()) S.map3Body = -1;
     static const char* cuts[] = {"No cut", "Cut left/right", "Cut top", "Cut front"}; ImGui::SetNextItemWidth(fs * 7.5f); const bool newCut = ImGui::Combo("##cut", &S.map3Cut, cuts, 4); ImGui::SameLine();
     auto build = [&] { return gMap3.update(gDev, v, S.map3Body, S.map3Cut - 1, S.map3Layer, S.map3Paint, S.mapMeshes, [&](const Comp& c) { return Footprint(c, v.mcs); }, [&](const Comp& c) { return S.map3Paint ? c.color : ClassColor(c); }); };
-    bool changed = build();
-    if (S.map3Cut) { const int a = S.map3Cut - 1, lo = (&gMap3.lo.x)[a], hi = (&gMap3.hi.x)[a]; if (newCut) S.map3Layer = (lo + hi) / 2; ImGui::SetNextItemWidth(fs * 7); ImGui::SliderInt("##cl", &S.map3Layer, lo, hi, "Layer %d"); ImGui::SameLine(); changed |= build(); }
-    if (ImGui::Checkbox("Real shapes", &S.mapMeshes)) { gMap3.forget(); changed |= build(); } ImGui::SameLine(); ImGui::Checkbox("Paint##v", &S.map3Paint); ImGui::SameLine(); ImGui::Checkbox("Wires", &S.map3Wires); ImGui::SameLine(); ImGui::Checkbox("Pipes", &PU.on); Tip("Every pipe run and shaft, through the blocks: what is in it, what turns it, and the logic that controls it."); if (PU.on) PipesTick(v, true); ImGui::SameLine();
+    build();
+    if (S.map3Cut) { const int a = S.map3Cut - 1, lo = (&gMap3.lo.x)[a], hi = (&gMap3.hi.x)[a]; if (newCut) S.map3Layer = (lo + hi) / 2; ImGui::SetNextItemWidth(fs * 7); ImGui::SliderInt("##cl", &S.map3Layer, lo, hi, "Layer %d"); ImGui::SameLine(); build(); }
+    if (ImGui::Checkbox("Real shapes", &S.mapMeshes)) { gMap3.forget(); build(); } ImGui::SameLine(); ImGui::Checkbox("Paint##v", &S.map3Paint); ImGui::SameLine(); ImGui::Checkbox("Wires", &S.map3Wires); ImGui::SameLine(); ImGui::Checkbox("Pipes", &PU.on); Tip("Every pipe run and shaft, through the blocks: what is in it, what turns it, and the logic that controls it."); if (PU.on) PipesTick(v, true); ImGui::SameLine(); ImGui::Checkbox("Float check", &FL.on); Tip("Whether it floats, how it leans, how deep it sits and what the hull can still carry. For calm water, without fluids."); ImGui::SameLine();
     const bool fit = ImGui::Button("Fit") || BU.fit; BU.fit = false; if (fit && !gMap3.empty) FitCam(gMap3.lo, gMap3.hi);
-    if (S.mapMeshes) MapShapes(v, false, BU.v);
+    if (S.mapMeshes) MapShapes(v, gMap3.reset, BU.v);
 
     // ---- the picture, with the blocks to choose from on the left and the chosen block on the right
     const float wl = BU.tool == BT_PLACE ? fs * 15 : 0, wr = fs * 21; const ImVec2 room = ImGui::GetContentRegionAvail();
@@ -346,7 +346,7 @@ static void BuildTab() {
     ImVec2 o(p0.x + 46, p1.y - 46); struct { V3 d; const char* n; ImU32 c; } axes[] = {{{1, 0, 0}, "X", IM_COL32(255, 100, 100, 255)}, {{0, 1, 0}, "Y", IM_COL32(110, 235, 110, 255)}, {{0, 0, 1}, "Z front", IM_COL32(100, 160, 255, 255)}};
     for (auto& a : axes) { ImVec2 e(o.x + Dot(a.d, cam.right()) * 30, o.y - Dot(a.d, cam.up()) * 30); dl->AddLine(o, e, a.c, 2); dl->AddText(ImVec2(e.x + 3, e.y - 8), a.c, a.n); }
     dl->AddText(ImVec2(p0.x + 10, p0.y + 8), ImGui::GetColorU32(cDim), Fmt("%d blocks, %d bod%s, mass %.1f%s", (int)v.comps.size(), (int)v.bodies.size(), v.bodies.size() == 1 ? "y" : "ies", v.mass, S.mapMeshes && MU.busy ? ", loading models..." : "").c_str());
-    dl->PopClipRect();
+    FloatCorner(v, BU.v, ImVec2(p1.x, p0.y)); dl->PopClipRect();
     ImGui::SameLine(); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1)); ImGui::BeginChild("props", ImVec2(0, room.y), ImGuiChildFlags_Borders); ImGui::PopStyleColor(); if (PU.on && BU.sel.empty()) PipesPanel(v, true); else BuProps(); ImGui::EndChild();
     // ---- keys
     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;

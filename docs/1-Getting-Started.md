@@ -25,7 +25,7 @@ The overlay loads by itself: right away if the game is running, otherwise once t
 * At every start it looks for a newer release on [GitHub](https://github.com/Devolutional/SWQoL-Extended-Memory-Debugger/releases), downloads it, checks it against GitHub's checksum and puts it in place. Then click **Restart** at the bottom of the window. Restart the game too, for the new overlay.
 * `Install.exe` with the option on installs the newest release right away. *Build and install* always uses the source code in its own folder.
 * **Look for an update** in the settings does it once, without switching anything on.
-* Off means off: the program never asks GitHub for anything. Your settings and vehicles are not sent anywhere either way.
+* Off means off: the program does not look for updates. Your settings and vehicles are not sent anywhere either way.
 
 **By hand:** Extract the new zip next to the old folder and start its `Install.exe`. Settings are kept: the ones of an installed version stay, and otherwise they are taken from an older folder next to the new one, also from SWMemDebugger. The compilers of an older folder are used again too.
 
@@ -34,14 +34,15 @@ Restart the game afterwards, so that it loads the new overlay.
 ## First steps
 
 1. Load a world and spawn a vehicle.
-2. Pick it at the top of the window, or on the **Overview** page.
-3. Open **Block map** and click a block. The **Inspector** on the right shows all its data.
+2. Open **Vehicle editor** and pick it in the list at the top left.
+3. Click a block in the 3D view. **Properties** at the bottom right shows all its data. The tabs above it show its logic, microcontrollers, fluids and more.
 4. Press `~` in the game and open a vehicle at a workbench to use the overlay's editor pages.
 
 ## Finding your way
 
-* The sidebar has five groups: **Vehicle**, **World**, **Code**, **Files** and **Tools**. The Vehicle pages all show the vehicle picked at the top.
-* The **Inspector** opens on the right when you select a block.
+* The sidebar has five groups: **Vehicle**, **World**, **Code**, **Files** and **Tools**.
+* The **Vehicle editor** has everything about one vehicle on one page. **Overview**, **Tabs** and **Properties** at the top right hide or show its parts. Drag the lines between them to resize. `<<` next to the tabs gives them the whole width, for long tables.
+* **MC creator** builds and tests microcontrollers. See [Microcontrollers](7-Microcontrollers.md).
 * **Export** writes JSON or CSV to an `exports` folder next to the `.exe`.
 * **Settings** (bottom left): color, size of everything, how often values are read, small sidebar.
 

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<microprocessor name="Http Example" description="Sends two values with async.httpGet and shows the answer. Wire Screen to the video of a monitor." width="1" length="1" id_counter="2" id_counter_node="1"><nodes><n id="1" component_id="1"><node label="Screen" type="6" description="Video for the monitor"><position/></node></n></nodes><group><data><inputs/><outputs/></data><components><c type="56"><object id="2" script="-- Sends two values to an HTTP listener and shows its answer.
+-- Log &gt; Listen adds the listener. What you write as its reply shows up here.
+port = 8081
+reply = &quot;no answer yet&quot;
+t = 0
+
+function onTick()
+	t = t + 1
+	speed = 20 + 10 * math.sin(t / 60)
+	gear = t // 300 % 5 + 1
+
+	-- ten times a second. The game answers one request each tick
+	if t % 6 == 0 then
+		async.httpGet(port, string.format(&quot;/data?speed=%.2f&amp;gear=%d&quot;, speed, gear))
+	end
+end
+
+function httpReply(port, request, answer)
+	reply = answer
+end
+
+function onDraw()
+	w, h = screen.getWidth(), screen.getHeight()
+	screen.setColor(8, 12, 18)
+	screen.drawClear()
+	screen.setColor(90, 170, 255)
+	screen.drawText(2, 2, string.format(&quot;%.1f m/s&quot;, speed or 0))
+	screen.setColor(255, 170, 60)
+	screen.drawText(2, 10, &quot;Gear &quot; .. (gear or 1))
+	screen.setColor(255, 255, 255)
+	screen.drawTextBox(2, 20, w - 4, h - 22, reply)
+end
+"><pos x="-1"/></object></c></components><components_bridge><c type="7"><object id="1"><pos x="1"/><in1 component_id="2" node_index="1"/></object></c></components_bridge><groups/><component_states><c0 id="2" script="-- Sends two values to an HTTP listener and shows its answer.
+-- Log &gt; Listen adds the listener. What you write as its reply shows up here.
+port = 8081
+reply = &quot;no answer yet&quot;
+t = 0
+
+function onTick()
+	t = t + 1
+	speed = 20 + 10 * math.sin(t / 60)
+	gear = t // 300 % 5 + 1
+
+	-- ten times a second. The game answers one request each tick
+	if t % 6 == 0 then
+		async.httpGet(port, string.format(&quot;/data?speed=%.2f&amp;gear=%d&quot;, speed, gear))
+	end
+end
+
+function httpReply(port, request, answer)
+	reply = answer
+end
+
+function onDraw()
+	w, h = screen.getWidth(), screen.getHeight()
+	screen.setColor(8, 12, 18)
+	screen.drawClear()
+	screen.setColor(90, 170, 255)
+	screen.drawText(2, 2, string.format(&quot;%.1f m/s&quot;, speed or 0))
+	screen.setColor(255, 170, 60)
+	screen.drawText(2, 10, &quot;Gear &quot; .. (gear or 1))
+	screen.setColor(255, 255, 255)
+	screen.drawTextBox(2, 20, w - 4, h - 22, reply)
+end
+"><pos x="-1"/></c0></component_states><component_bridge_states><c0 id="1"><pos x="1"/><in1 component_id="2" node_index="1"/></c0></component_bridge_states><group_states/></group></microprocessor>

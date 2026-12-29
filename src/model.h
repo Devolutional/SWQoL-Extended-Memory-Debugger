@@ -23,7 +23,7 @@ namespace L {
 // component
 enum { C_VOXEL = 0x18, C_ROT = 0x30, C_DEF = 0x58, C_COLOR = 0x60, C_NAME = 0xA8, C_READ = 0x130 };
 // body
-enum { B_XFORM = 0x0, B_AABB = 0x2F0, B_VOXCOUNT = 0x350, B_MASS = 0x6D4, B_ID = 0x1424 };
+enum { B_CENTER = 0x6C8 /* of mass, metres, vehicle axes: B_XFORM is the place of this point */, B_XFORM = 0x0, B_AABB = 0x2F0, B_VOXCOUNT = 0x350, B_MASS = 0x6D4, B_ID = 0x1424 };
 // vehicle
 enum { V_BODIES = 0x0, V_XFORM = 0x190, V_MAINBODY = 0x294 /* id of the heaviest body, not the vehicle's id */, V_MASS = 0x29C, V_NAME = 0x2C8 };
 // physics object (body + B_PHYS)

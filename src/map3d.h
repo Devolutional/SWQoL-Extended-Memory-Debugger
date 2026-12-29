@@ -33,7 +33,7 @@ class Map3D {
 public:
     struct Vertex { float p[3]; u32 color; float n[3]; float uv[2]; int comp; };
     V3i lo, hi;                         // bounds of what is shown
-    bool empty = true;
+    bool empty = true, reset = true;    // reset: the cubes are in the picture, shapes() clears it
     std::string error;
 
     // Rebuilds the cubes when the vehicle, the body (-1: all) or the cut changed.
@@ -64,7 +64,7 @@ public:
         std::vector<Vertex> vb;
         std::vector<u32> ib;
         for (auto& e : all) cube(e.p, e.comp, color(v.comps[e.comp]), false, vb, ib);
-        if (!shaped || other || !world.count) world.upload(dev, vb, ib);
+        if (!shaped || other || !world.count) { world.upload(dev, vb, ib); reset = true; }
         selected = -2;
         return true;
     }
@@ -79,7 +79,7 @@ public:
         for (auto& x : vb) if (x.comp >= 0 && x.comp < (int)has.size()) has[x.comp] = 1;
         for (auto& e : all) if (!has[e.comp]) cube(e.p, e.comp, color(v.comps[e.comp]), false, vb, ib, &has);
         const UINT solid = (UINT)ib.size(); ib.insert(ib.end(), glass.begin(), glass.end());
-        world.upload(dev, vb, ib);
+        world.upload(dev, vb, ib); reset = false;
         if (world.count) world.solid = solid;
     }
 

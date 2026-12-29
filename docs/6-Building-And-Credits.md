@@ -1,6 +1,6 @@
 # 6. Building and credits
 
-[Back to the overview](../README.md) | Previous: [HTTP listeners](5-HTTP-Listeners.md)
+[Back to the overview](../README.md) | Previous: [HTTP listeners](5-HTTP-Listeners.md) | Next: [Microcontrollers](7-Microcontrollers.md)
 
 **Windows 10 or 11 (64-bit):** start `Install.exe` and click **Build and install**. The first run downloads the compilers (about 300 MB) into a `tools` folder next to it, builds `SWOverlay.dll` and `SWQoL + Memory Live Editor.exe`, and installs them. Later runs only build. Visual Studio is not needed and nothing is installed in Windows.
 
@@ -16,7 +16,7 @@
 The update option looks at the newest release of the repository named in `src/version.h`.
 
 1. Raise `APP_VERSION` in `src/version.h` and build.
-2. Make a release on GitHub. Its tag has to be that same number, such as `2.1`. A tag without a number at the start is not seen as a version.
+2. Make a release on GitHub. Its tag has to be that same number, such as `2.2`. A tag without a number at the start is not seen as a version.
 3. Attach the finished `.zip` to the release, with `SWQoL + Memory Live Editor.exe` and `SWOverlay.dll` in it. Without a `.zip`, both files are taken from the repository as it is at that tag, so commit them before you make the release.
 
 Drafts and pre-releases are not offered to anybody.
@@ -27,5 +27,7 @@ Drafts and pre-releases are not offered to anybody.
 * **Illegal Property Editor**: from [SWRIPE](https://github.com/MaxPain09/Stormworks-Realtime-Illegal-Property-Editor) by MaxPain09, as ported in swQolSuite.
 * **Dear ImGui** 1.91.8: MIT, see `imgui/LICENSE.txt`
 * **Zydis** 4.1.0: MIT, see `zydis/LICENSE.txt`
+* **Lua** 5.3.6 (the simulator runs scripts with it): MIT, Copyright (C) 1994-2020 Lua.org, PUC-Rio. The license is at the end of `lua/lua.h`
+* **LifeBoatAPI** by [Nameous Changey](https://github.com/nameouschangey/Stormworks_LifeBoatAPI_MC) is not in this package. The microcontroller creator downloads it from its author's page when you ask for it
 
 Not made or approved by the makers of Stormworks.

@@ -415,8 +415,10 @@ impl Tweak for TransformEditTweak {
     }
 
     fn constant_render(&mut self, ui: &hudhook::imgui::Ui) -> anyhow::Result<()> {
-        // Numpad digits typed into a text field are not matrix edits.
-        let pressed = |key| !ui.io().want_text_input && ui.is_key_pressed(key);
+        // Numpad digits typed into a text field are not matrix edits, and neither are those for a script in the
+        // microcontroller editor.
+        let typing = ui.io().want_text_input || super::editor_tools::covered();
+        let pressed = |key| !typing && ui.is_key_pressed(key);
         if let Some(idx) = [
             Key::Keypad7,
             Key::Keypad8,

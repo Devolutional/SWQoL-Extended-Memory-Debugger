@@ -85,6 +85,9 @@ const FLUID_FILL: usize = 0x590;
 const TYPE_MULTIBODY: i32 = 7;
 const TYPE_FIN: i32 = 18;
 const TYPE_FLUID: i32 = 24;
+const TYPE_PUMP: i32 = 25;
+const TYPE_BELT: i32 = 44;
+const LINK_ROPE: u32 = 8;
 const TYPE_PIPE: i32 = 6;
 /// In a cell of a definition: the sides a pipe through it opens to.
 const CELL_PIPES: usize = 0x38;
@@ -540,6 +543,7 @@ unsafe fn plumbing(definition: usize, kind: i32) -> Plumbing {
         name: text(definition + DEFINITION_NAME),
         engine: matches!(kind, 5 | 34 | 52 | 53),
         closed: kind == 5,
+        pump: kind == TYPE_PUMP || text(definition + DEFINITION_NAME).contains("Pump"),
         ports: nodes
             .into_iter()
             .filter_map(|node| {
@@ -952,12 +956,16 @@ pub unsafe fn frame(vehicle: usize, game: &Native) -> Frame {
         .collect();
     let masses: Vec<f64> = flight.bodies.iter().map(|(mass, _)| *mass).collect();
     swing(&mut joints, &masses, &boxes);
+    let links = read_links(vehicle, &bodies, game);
+    // Ropes use the same kind of link, but the game splits what they join.
+    let belt = |&owner: &usize| owner != 0 && read::<i32>(definition_of(owner), DEFINITION_TYPE) == TYPE_BELT;
+    flight.belts = links.iter().filter(|link| link.kind == LINK_ROPE && link.owners.iter().all(belt)).map(|link| (link.ends[0].1, link.ends[1].1)).filter(|(a, b)| a != b).collect();
 
     Frame {
         joints,
         radars,
         flight,
-        links: read_links(vehicle, &bodies, game),
+        links,
         bodies: bodies.len(),
         masses: centers,
         components,
@@ -1154,6 +1162,22 @@ impl View {
 
 /// Camera and body matrices. `None` when the camera does not look like one, which keeps the
 /// markers off instead of drawing them in the wrong place.
+/// The editor's mode while the microcontroller editor is open. The game then hands every step, key and frame to it.
+const MODE_MICROCONTROLLER: i32 = 9;
+
+/// Whether the vehicle is out of sight: behind the microcontroller editor, or behind the views to load, save,
+/// share or confirm something. Those are the states of the editor's interface in which the game hides its own toolbars.
+pub unsafe fn covered(editor: usize, native: &Native) -> bool {
+    let mode = read::<i32>(editor, native.layout.mode);
+    let interface = read::<usize>(editor, native.layout.ui);
+    let state = if interface == 0 { 1 } else { read::<i32>(interface, native.layout.focus) };
+    is_covered(mode, state)
+}
+
+fn is_covered(mode: i32, state: i32) -> bool {
+    mode == MODE_MICROCONTROLLER || matches!(state, 2..=35 | 38 | 40)
+}
+
 pub unsafe fn view(editor: usize, vehicle: usize) -> Option<View> {
     let camera = read::<Mat4>(editor + EDITOR_CAMERA, CAMERA_WORLD);
     let fov = read::<f32>(editor + EDITOR_CAMERA, CAMERA_FOV);
@@ -1452,4 +1476,19 @@ pub unsafe fn restore(editor: usize, undo: Undo, game: &Native) -> Result<String
         },
     }
     Ok("Undone".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_covered;
+
+    #[test]
+    fn nothing_is_drawn_over_other_screens() {
+        // Building, with any tool, and the interface switched off.
+        assert!((0..9).all(|mode| !is_covered(mode, 1) && !is_covered(mode, 0)));
+        // The microcontroller editor, whatever the vehicle's own interface was doing before.
+        assert!((0..=40).all(|state| is_covered(9, state)));
+        // Load, save, share, loading, thumbnail.
+        assert!([2, 3, 8, 11, 12, 19, 22, 40].iter().all(|&state| is_covered(0, state)));
+    }
 }

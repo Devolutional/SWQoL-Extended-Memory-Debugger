@@ -8,6 +8,7 @@
 #include "inject.h"
 #include "blockart.h"
 #include "flight.h"
+#include "hull.h"
 #include "trace.h"
 #include "overlaylink.h"
 #include "perf.h"
@@ -69,7 +70,7 @@ struct UI {
     int dataPage = -1;
 } S;
 
-enum { TAB_OVERVIEW, TAB_COMPS, TAB_NODES, TAB_MC, TAB_MAP, TAB_PROBLEMS, TAB_WATCH, TAB_MEMORY, TAB_HTTP, TAB_WORLD, TAB_NPCS, TAB_DATA, TAB_RADIOS, TAB_FLUIDS, TAB_ELECTRIC, TAB_TORQUE, TAB_CLASSES, TAB_CALLS, TAB_PLAYER, TAB_PERF, TAB_OVERLAY, TAB_FILES, TAB_MODS };
+enum { TAB_OVERVIEW, TAB_COMPS, TAB_NODES, TAB_MC, TAB_MAP, TAB_PROBLEMS, TAB_WATCH, TAB_MEMORY, TAB_HTTP, TAB_WORLD, TAB_NPCS, TAB_DATA, TAB_RADIOS, TAB_FLUIDS, TAB_ELECTRIC, TAB_TORQUE, TAB_CLASSES, TAB_CALLS, TAB_PLAYER, TAB_PERF, TAB_OVERLAY, TAB_FILES, TAB_MODS, TAB_MAKE };
 
 static ImVec4 cAccent(0.43f, 0.69f, 1.0f, 1);  // follows the settings
 static ImFont *gMono = nullptr, *gHead = nullptr, *gSmall = nullptr;
@@ -116,6 +117,8 @@ static ImVec4 ValColor(const Val& v, Kind k) {
     if (k == K_BOOL) return v.num ? cGood : cDim;
     return Active(v, k) ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : cDim;
 }
+// The next control on the same line if it fits, else on a new one.
+static void Flow(const char* text, float extra = 0) { ImGui::SameLine(); if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(text).x + ImGui::GetStyle().FramePadding.x * 2 + extra) ImGui::NewLine(); }
 static void Toast(const std::string& s) { S.toast = s; S.toastUntil = ImGui::GetTime() + 5; }
 static void Tip(const char* f, ...) {
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) return;
@@ -328,45 +331,42 @@ static void VehicleOverview(const Vehicle& v) {
     Stat("Nodes", Fmt("%d", nodes), w); ImGui::SameLine();
     Stat("Wires", Fmt("%d", v.links), w); ImGui::SameLine();
     Stat("Controllers", Fmt("%d", (int)v.mcs.size()), w);
-    ImGui::Dummy(ImVec2(0, 4));
-    if (ImGui::Button("3D view")) { S.map3d = true; PU.on = S.mapFlight = false; S.gotoTab = TAB_MAP; } Tip("The vehicle on the Block map page, in 3D.");
-    ImGui::SameLine(); if (ImGui::Button("Pipes and shafts")) { S.map3d = PU.on = true; S.gotoTab = TAB_MAP; } Tip("Every pipe run and shaft in 3D: what is in it, what turns it, and the logic on it.");
-    ImGui::SameLine(); if (ImGui::Button("Edit blocks")) VehicleEdit(v); Tip("Opens this vehicle for building: add, remove, move, wire and paint blocks. Uses your saved file, or takes it from the world if you have none.");
-    ImGui::SameLine(); if (ImGui::Button("Save as file...")) SaveVehicle(v.id, v.name, false); Tip("Writes the vehicle as it is in the world into a vehicle file you can load at a workbench. You need no saved copy of it.");
+    const float all = ImGui::GetContentRegionAvail().x, fs = ImGui::GetFontSize(); const bool wide = all > fs * 44; const float col = wide ? (all - gap * 2) / 3 : 0;   // next to each other where there is room
+    ImGui::BeginChild("ob", ImVec2(col, wide ? 0 : fs * 11));
+    if (ImGui::Button("Save as file...")) SaveVehicle(v.id, v.name, false); Tip("Writes the vehicle as it is in the world into a vehicle file you can load at a workbench. You need no saved copy of it.");
     ImGui::SameLine(); if (ImGui::Button("Show on map")) VehicleOnMap(v); Tip("Goes to it on the World map.");
-    ImGui::Dummy(ImVec2(0, 4));
     ImGui::SeparatorText("Bodies");
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY;
-    float hh = std::min<float>((float)v.bodies.size() + 1.6f, 9) * ImGui::GetFrameHeight();
-    if (ImGui::BeginTable("bodies", 8, tf, ImVec2(0, hh))) {
+    float hh = wide ? 0 : std::min<float>((float)v.bodies.size() + 1.6f, 9) * ImGui::GetFrameHeight();
+    if (ImGui::BeginTable(wide ? "bodiesw" : "bodies", wide ? 5 : 8, tf, ImVec2(0, hh))) {
         const std::pair<const char*, float> cols[] = {{"Body ID", 0.8f}, {"Blocks", 0.7f}, {"Voxels", 0.7f}, {"Mass", 0.8f}, {"Position x, y, z", 2.2f}, {"m/s", 0.7f}, {"Up vector", 1.6f}, {"Address", 1.6f}};
-        for (auto& c : cols) ImGui::TableSetupColumn(c.first, ImGuiTableColumnFlags_WidthStretch, c.second);
+        for (int i = 0; i < 8; ++i) if (!wide || (i != 2 && i < 6)) ImGui::TableSetupColumn(wide && !i ? "ID" : cols[i].first, ImGuiTableColumnFlags_WidthStretch, !wide ? cols[i].second : i == 0 ? .5f : i == 1 ? .95f : i == 3 ? .85f : i == 4 ? 2.5f : .65f);
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
-        for (size_t i = 0; i < S.live.bodies.size(); ++i) {
+        for (size_t i = 0; i < S.live.bodies.size() && i < v.bodies.size(); ++i) {
             auto& b = S.live.bodies[i];
             ImGui::TableNextRow();
-            ImGui::TableNextColumn(); ImGui::Text("%d", b.id);
+            ImGui::TableNextColumn(); if (wide) { if (Link(Fmt("%d", b.id), 100 + (int)i)) OpenMemory(b.addr); Tip("%d voxels, up %.2f, %.2f, %.2f\nClick to see it in memory, at %s.", b.voxels, b.m[4], b.m[5], b.m[6], HexA(b.addr).c_str()); } else ImGui::Text("%d", b.id);
             ImGui::TableNextColumn(); ImGui::Text("%d", v.bodies[i].comps);
-            ImGui::TableNextColumn(); ImGui::Text("%d", b.voxels);
+            if (!wide) { ImGui::TableNextColumn(); ImGui::Text("%d", b.voxels); }
             ImGui::TableNextColumn(); ImGui::Text("%.1f", b.mass);
-            ImGui::TableNextColumn(); ImGui::Text("%.2f, %.2f, %.2f", b.m[12], b.m[13], b.m[14]);
+            ImGui::TableNextColumn(); ImGui::Text(wide ? "%.0f, %.0f, %.0f" : "%.2f, %.2f, %.2f", b.m[12], b.m[13], b.m[14]); if (wide) Tip("%.2f, %.2f, %.2f", b.m[12], b.m[13], b.m[14]);
             ImGui::TableNextColumn(); ImGui::Text("%.2f", b.speed()); Tip("Velocity %.2f, %.2f, %.2f m/s\nRotation %.3f, %.3f, %.3f rad/s", b.lin[0], b.lin[1], b.lin[2], b.ang[0], b.ang[1], b.ang[2]);
-            ImGui::TableNextColumn(); ImGui::Text("%.2f, %.2f, %.2f", b.m[4], b.m[5], b.m[6]);
+            if (wide) continue; ImGui::TableNextColumn(); ImGui::Text("%.2f, %.2f, %.2f", b.m[4], b.m[5], b.m[6]);
             ImGui::TableNextColumn(); if (Link(HexA(b.addr), (int)i)) OpenMemory(b.addr);
         }
         ImGui::EndTable();
     }
-    CrewTable(v);
-    RadarOverview(v);
-    ImGui::Dummy(ImVec2(0, 6));
+    ImGui::EndChild(); if (wide) ImGui::SameLine(); ImGui::BeginChild("om", ImVec2(col, wide ? 0 : fs * 11));
+    const float y0 = ImGui::GetCursorPosY(); CrewTable(v); RadarOverview(v); if (ImGui::GetCursorPosY() == y0) { ImGui::SeparatorText("On board"); ImGui::PushTextWrapPos(0); ImGui::TextColored(cDim, "Nobody sits in it, and no radar has it in sight."); ImGui::PopTextWrapPos(); }
+    ImGui::EndChild(); if (wide) ImGui::SameLine(); ImGui::BeginChild("oh", ImVec2(0, wide ? 0 : fs * 16));
     ImGui::SeparatorText("What it is made of");
     std::map<std::string, std::array<double, 2>> cnt;
     for (auto& c : v.comps) { auto& e = cnt[c.def->name.empty() ? c.cls : c.def->name]; e[0]++; e[1] += c.def->mass; }
     std::vector<std::pair<std::string, std::array<double, 2>>> l(cnt.begin(), cnt.end());
     std::sort(l.begin(), l.end(), [](auto& a, auto& b) { return a.second[0] > b.second[0]; });
     if (ImGui::BeginTable("hist", 4, tf, ImVec2(0, 0))) {
-        ImGui::TableSetupColumn("Block type"); ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, 70); ImGui::TableSetupColumn("Mass", ImGuiTableColumnFlags_WidthFixed, 80); ImGui::TableSetupColumn("Share of blocks");
+        ImGui::TableSetupColumn("Block type", ImGuiTableColumnFlags_WidthStretch, 1.6f); ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, fs * 2.8f); ImGui::TableSetupColumn("Mass", ImGuiTableColumnFlags_WidthFixed, fs * 3.6f); ImGui::TableSetupColumn("Share", ImGuiTableColumnFlags_WidthStretch, .9f);
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         int id = 0;
@@ -375,17 +375,18 @@ static void VehicleOverview(const Vehicle& v) {
             ImGui::TableNextColumn(); if (Link(e.first, id++)) { snprintf(S.compFilter, sizeof S.compFilter, "%s", e.first.c_str()); S.hideBlocks = false; S.gotoTab = TAB_COMPS; }
             ImGui::TableNextColumn(); ImGui::Text("%.0f", e.second[0]);
             ImGui::TableNextColumn(); ImGui::Text("%.1f", e.second[1]);
-            ImGui::TableNextColumn(); float f = (float)(e.second[0] / v.comps.size()); ImGui::ProgressBar(f, ImVec2(-1, ImGui::GetTextLineHeight()), Fmt("%.1f%%", f * 100).c_str());
+            ImGui::TableNextColumn(); float f = (float)(e.second[0] / v.comps.size()); ImGui::ProgressBar(f, ImVec2(-1, ImGui::GetTextLineHeight()), Fmt(f < .0995f ? "%.1f%%" : "%.0f%%", f * 100).c_str());
         }
         ImGui::EndTable();
     }
+    ImGui::EndChild();
 }
 
 static int gSortCol = 0; static bool gSortAsc = true;
 static void TabComps(const Vehicle& v) {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 20);
     ImGui::InputTextWithHint("##cf", "Search name, definition, type or custom name", S.compFilter, sizeof S.compFilter);
-    ImGui::SameLine(); ImGui::Checkbox("Hide plain blocks", &S.hideBlocks);
+    Flow("Hide plain blocks", ImGui::GetFrameHeight()); ImGui::Checkbox("Hide plain blocks", &S.hideBlocks);
     Tip("Hides structural blocks, wedges and pyramids.");
     std::vector<int> rows;
     for (int i = 0; i < (int)v.comps.size(); ++i) {
@@ -395,15 +396,16 @@ static void TabComps(const Vehicle& v) {
         rows.push_back(i);
     }
     ImGui::SameLine(); ImGui::TextColored(cDim, "%d of %d", (int)rows.size(), (int)v.comps.size());
-    if (!ImGui::BeginTable("comps", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable | ImGuiTableFlags_Hideable | ImGuiTableFlags_Reorderable)) return;
+    const bool slim = ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 50;   // at the side of the 3D view: name, custom name and place are enough, the rest is one right-click on the header away
+    if (!ImGui::BeginTable(slim ? "compsS" : "comps", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable | ImGuiTableFlags_Hideable | ImGuiTableFlags_Reorderable)) return;
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 3);
     ImGui::TableSetupColumn("Custom name", ImGuiTableColumnFlags_WidthStretch, 2);
-    ImGui::TableSetupColumn("Engine class", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-    ImGui::TableSetupColumn("Definition", ImGuiTableColumnFlags_WidthStretch, 2);
-    ImGui::TableSetupColumn("Body", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+    ImGui::TableSetupColumn("Engine class", ImGuiTableColumnFlags_WidthStretch | (slim ? ImGuiTableColumnFlags_DefaultHide : 0), 1.6f);
+    ImGui::TableSetupColumn("Definition", ImGuiTableColumnFlags_WidthStretch | (slim ? ImGuiTableColumnFlags_DefaultHide : 0), 2);
+    ImGui::TableSetupColumn("Body", ImGuiTableColumnFlags_WidthStretch | (slim ? ImGuiTableColumnFlags_DefaultHide : 0), 0.7f);
     ImGui::TableSetupColumn("Voxel", ImGuiTableColumnFlags_WidthStretch, 1.3f);
-    ImGui::TableSetupColumn("Mass", ImGuiTableColumnFlags_WidthStretch, 0.7f);
-    ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+    ImGui::TableSetupColumn("Mass", ImGuiTableColumnFlags_WidthStretch | (slim ? ImGuiTableColumnFlags_DefaultHide : 0), 0.7f);
+    ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch | (slim ? ImGuiTableColumnFlags_DefaultHide : 0), 1.6f);
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableHeadersRow();
     if (auto* sp = ImGui::TableGetSortSpecs()) if (sp->SpecsCount) { gSortCol = sp->Specs[0].ColumnIndex; gSortAsc = sp->Specs[0].SortDirection == ImGuiSortDirection_Ascending; }
@@ -455,8 +457,8 @@ static void TabNodes(const Vehicle& v) {
     ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
     const char* kinds[] = {"All types", "On/Off", "Number", "Composite", "Video", "Audio", "Electric", "Fluid", "Torque", "Rope"};
     ImGui::Combo("##kind", &S.kindFilter, kinds, 10, 10);
-    ImGui::SameLine(); ImGui::Checkbox("Wired only", &S.onlyLinked);
-    ImGui::SameLine(); ImGui::Checkbox("Active only", &S.onlyActive);
+    Flow("Wired only", ImGui::GetFrameHeight()); ImGui::Checkbox("Wired only", &S.onlyLinked);
+    Flow("Active only", ImGui::GetFrameHeight()); ImGui::Checkbox("Active only", &S.onlyActive);
     Tip("Only nodes that are currently on or not zero.");
     std::vector<int> rows;
     for (int i = 0; i < (int)v.slots.size(); ++i) {
@@ -469,13 +471,14 @@ static void TabNodes(const Vehicle& v) {
     }
     ImGui::SameLine(); ImGui::TextColored(cDim, "%d nodes", (int)rows.size());
     const bool edit = EditOn();
-    if (!ImGui::BeginTable(edit ? "nodesE" : "nodes", edit ? 7 : 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable)) return;
+    const bool slim = ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * (edit ? 62 : 46);
+    if (!ImGui::BeginTable(slim ? edit ? "nodesSE" : "nodesS" : edit ? "nodesE" : "nodes", edit ? 7 : 6, ImGuiTableFlags_Hideable | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable)) return;
     ImGui::TableSetupColumn("Block", ImGuiTableColumnFlags_WidthStretch, 2);
     ImGui::TableSetupColumn("Node", ImGuiTableColumnFlags_WidthStretch, 1.8f);
     ImGui::TableSetupColumn("Dir", ImGuiTableColumnFlags_WidthFixed, 38);
-    ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 0.9f);
+    ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch | (slim ? ImGuiTableColumnFlags_DefaultHide : 0), 0.9f);
     ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 2);
-    ImGui::TableSetupColumn("Connected to", ImGuiTableColumnFlags_WidthStretch, 2.6f);
+    ImGui::TableSetupColumn("Connected to", ImGuiTableColumnFlags_WidthStretch | (slim && edit ? ImGuiTableColumnFlags_DefaultHide : 0), slim ? 1.8f : 2.6f);
     if (edit) ImGui::TableSetupColumn("Change", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort, ImGui::GetFontSize() * 16.5f);
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableHeadersRow();
@@ -545,9 +548,8 @@ static ImU32 ClassColor(const Comp& c) {
 static ID3D11Device* gDev; static ID3D11DeviceContext* gCtx; static IDXGISwapChain* gSwap; static ID3D11RenderTargetView* gRtv;
 static Map3D gMap3;
 static void Map2DOr3D() {
-    static const char* n[] = {"Top", "Side", "Front"};
-    for (int a = 0; a < 3; ++a) { if (ImGui::RadioButton(n[a], !S.map3d && S.mapAxis == a)) { S.map3d = false; S.mapAxis = a; S.mapZoom = 0; } ImGui::SameLine(); }
-    if (ImGui::RadioButton("3D", S.map3d)) S.map3d = true;
+    static const char* n[] = {"3D view", "Top view", "Side view", "Front view"}; int at = S.map3d ? 0 : S.mapAxis + 1; ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.6f);
+    if (ImGui::Combo("##dim", &at, n, 4)) { S.map3d = at == 0; if (at) { S.mapAxis = at - 1; S.mapZoom = 0; } } Tip("In 3D, or flat from one side.");
 }
 static void BuildFrom(const Vehicle& v); static bool BuildOpen(); static void BuildShow();
 #include "mapui.h"
@@ -555,13 +557,13 @@ static void TabMap(const Vehicle& v) {
     if (S.map3d) { TabMap3D(v); return; }
     S.mapBody = std::min(std::max(S.mapBody, 0), (int)v.bodies.size() - 1);
     float fs = ImGui::GetFontSize();
+    Map2DOr3D(); Flow("", fs * 11);
     ImGui::SetNextItemWidth(fs * 11);
     if (ImGui::BeginCombo("##body", Fmt("Body %d (%d blocks)", v.bodies[S.mapBody].id, v.bodies[S.mapBody].comps).c_str())) {
         for (int i = 0; i < (int)v.bodies.size(); ++i) if (ImGui::Selectable(Fmt("Body %d (%d blocks)", v.bodies[i].id, v.bodies[i].comps).c_str(), i == S.mapBody)) { S.mapBody = i; S.mapZoom = 0; }
         ImGui::EndCombo();
     }
     ImGui::SameLine();
-    Map2DOr3D();
     MapCache& M = gMap;
     if (M.v != &v || M.body != S.mapBody || M.axis != S.mapAxis || M.layer != S.mapLayer || M.all != S.mapAll) {
         bool newView = M.v != &v || M.body != S.mapBody || M.axis != S.mapAxis;
@@ -589,10 +591,10 @@ static void TabMap(const Vehicle& v) {
         }
         M.v = &v; M.body = S.mapBody; M.axis = S.mapAxis; M.layer = S.mapLayer; M.all = S.mapAll;
     }
-    ImGui::Checkbox("All layers", &S.mapAll); ImGui::SameLine();
-    if (!S.mapAll) { ImGui::SetNextItemWidth(fs * 9); ImGui::SliderInt("##layer", &S.mapLayer, M.l0, M.l1, "Layer %d"); ImGui::SameLine(); }
-    ImGui::Checkbox("Paint", &S.mapPaint); ImGui::SameLine();
-    ImGui::Checkbox("Wires", &S.mapWires); ImGui::SameLine();
+    if (!S.mapAll) { ImGui::SetNextItemWidth(fs * 9); ImGui::SliderInt("##layer", &S.mapLayer, M.l0, M.l1, "Layer %d"); Flow("All layers", fs * 1.6f); }
+    ImGui::Checkbox("All layers", &S.mapAll); Flow("Paint", fs * 1.6f);
+    ImGui::Checkbox("Paint", &S.mapPaint); Flow("Wires", fs * 1.6f);
+    ImGui::Checkbox("Wires", &S.mapWires); Flow("Fit");
     if (ImGui::Button("Fit")) S.mapZoom = 0;
     ImVec2 p0 = ImGui::GetCursorScreenPos(), sz = ImGui::GetContentRegionAvail();
     if (sz.x < 50 || sz.y < 50) return;
@@ -900,8 +902,9 @@ static void PortsIn(const std::string& script, int side, const std::string& from
     }
 }
 // Microcontrollers are read from the game's memory, addons from the player's missions folder.
+static void MmPorts(std::vector<HttpPort>& out);   // mcmakeui.h: the board in the MC creator
 static void FindScriptPorts(double t) {
-    HU.found[HTTP_CLIENT].clear();
+    HU.found[HTTP_CLIENT].clear(); MmPorts(HU.found[HTTP_CLIENT]);
     if (S.snap) for (auto& v : S.snap->vehicles) for (auto& m : v->mcs) for (auto& e : m.elems) PortsIn(e.script, HTTP_CLIENT, m.name, HU.found[HTTP_CLIENT]);
 
     static std::mutex am; static std::vector<HttpPort> ready; static std::atomic<bool> busy{false};
@@ -1266,6 +1269,8 @@ static void Inspector(const Vehicle& v) {
 #include "buildui.h"
 #include "formulas.h"
 #include "mcfileui.h"
+#include "luadefs.h"
+#include "luaedit.h"
 #include "openui.h"
 #include "modsui.h"
 #include "saveui.h"
@@ -1276,6 +1281,7 @@ static void BuildShow() { BU.show = true; gMap3.forget(); MU.shown.clear(); }
 
 #include "hints.h"
 #include "shell.h"
+#include "mcmakeui.h"
 static bool SidePanelOn() { return PF.inspector; }  // the Memory page always has something to show there
 
 // ---------------------------------------------------------------- frame
@@ -1294,8 +1300,8 @@ static void Frame() {
     CodeTick();
     CodeGo();
     TraceTick();
-    gArt.frame(gDev);
-    if (S.gotoTab >= 0) { gPage = PageOf(S.gotoTab).id; S.gotoTab = -1; }
+    gArt.frame(gDev); MmBehind();
+    if (S.gotoTab >= 0) { if (InEditor(S.gotoTab)) { gPage = TAB_OVERVIEW; EditorGoto(S.gotoTab); } else gPage = PageOf(S.gotoTab).id; S.gotoTab = -1; }
     const Page& pg = PageOf(gPage);
     const float fs = ImGui::GetFontSize();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1314,23 +1320,17 @@ static void Frame() {
     ImGui::PopStyleVar();
     Header(pg);
     auto v = S.live.veh;
-    const bool nets = gPage >= TAB_FLUIDS && gPage <= TAB_TORQUE;
-    W.wantNets = nets || ((PU.on || (S.mapFlight && MU.bodies)) && gPage == TAB_MAP && S.map3d);
+    const bool file = gPage == TAB_OVERVIEW && BU.show && BU.open;
+    W.wantNets = gPage == TAB_OVERVIEW && !file && EditorNets();
     bool chosen = gPage == TAB_MEMORY; if (v && S.selComp) for (auto& c : v->comps) chosen |= c.addr == S.selComp;
-    const bool file = gPage == TAB_MAP && BU.show && BU.open;
-    const bool inspector = pg.inspector && PF.inspector && chosen && !file;
+    const bool inspector = pg.inspector && PF.inspector && chosen && gPage != TAB_OVERVIEW;   // the vehicle editor has a place of its own for it
     const float right = inspector ? fs * 20 + ImGui::GetStyle().ItemSpacing.x : 0;
     ImGui::BeginChild("mid", ImVec2(ImGui::GetContentRegionAvail().x - right, 0));
-    if (((gPage > TAB_OVERVIEW && gPage <= TAB_PROBLEMS) || nets) && !v && !file) { ImGui::Dummy(ImVec2(0, fs)); ImGui::PushTextWrapPos(fs * 40); ImGui::TextColored(cDim, "%s", S.snap && S.snap->vehicles.empty() ? W.direct ? S.snap->empty ? "The world has vehicles, but none close enough to be loaded." : "No active vehicles. Spawn one and it will show up here." : "No active vehicles. Spawn one, stay near it, then press F5." : S.status.c_str()); ImGui::PopTextWrapPos(); }
-    else switch (gPage) {
-        case TAB_OVERVIEW: TabOverview(v.get()); break;
-        case TAB_COMPS: TabComps(*v); break;
-        case TAB_NODES: { EditScope copy(ED_COPY); TabNodes(*v); break; }
-        case TAB_MC: { EditScope copy(ED_COPY); TabMc(*v); break; }
-        case TAB_MAP: if (file) BuildTab(); else TabMap(*v); break;
+    switch (gPage) {
+        case TAB_OVERVIEW: VehicleEditor(v); break;
+        case TAB_MAKE: TabMake(); break;
         case TAB_FILES: TabFiles(); break;
         case TAB_MODS: TabMods(); break;
-        case TAB_PROBLEMS: TabProblems(*v); break;
         case TAB_WATCH: TabWatch(); break;
         case TAB_MEMORY: TabMemory(); break;
         case TAB_HTTP: TabHttp(); break;
@@ -1340,9 +1340,6 @@ static void Frame() {
         case TAB_NPCS: TabNpcs(); break;
         case TAB_DATA: TabData(); break;
         case TAB_RADIOS: TabRadios(); break;
-        case TAB_FLUIDS: { EditScope copy(ED_COPY); TabFluids(*v); break; }
-        case TAB_ELECTRIC: { EditScope copy(ED_COPY); TabElectric(*v); break; }
-        case TAB_TORQUE: { EditScope copy(ED_COPY); TabTorque(*v); break; }
         case TAB_CLASSES: TabClasses(); break;
         case TAB_CALLS: TabCalls(); break;
         case TAB_PLAYER: TabPlayer(); break;
@@ -1383,6 +1380,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_SIZE && w != SIZE_MINIMIZED) { gRW = LOWORD(l); gRH = HIWORD(l); return 0; }
     if (m == WM_GETMINMAXINFO) { ((MINMAXINFO*)l)->ptMinTrackSize = {1000, 600}; return 0; }
     if (m == WM_DROPFILES) { HDROP d = (HDROP)w; for (UINT i = 0, n = DragQueryFileW(d, 0xFFFFFFFF, nullptr, 0); i < n; ++i) { wchar_t p[4096]; if (DragQueryFileW(d, i, p, 4096)) gDropped.push_back(Narrow(p)); } DragFinish(d); return 0; }
+    if (m == WM_CLOSE && McUnsaved() && MessageBoxW(h, L"The microcontroller you are working on is not saved. Close anyway?", L"SWQoL + Memory Live Editor", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return 0;
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, w, l);
 }
@@ -1459,7 +1457,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     H.stop();
     gArt.stop();
     FW.stop(); OL.close();
-    MapStop(); World3DRelease(); gLib.stop(); if (FU.net.joinable()) FU.net.join(); gSpawn.close(); MO.view.release();
+    MapStop(); FloatStop(); World3DRelease(); gLib.stop(); if (FU.net.joinable()) FU.net.join(); gSpawn.close(); if (MM.fetch.joinable()) MM.fetch.join(); MM.sim.close(); MO.view.release();
     gMap3.release();
     ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
     if (gRestart) { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); std::wstring exe = HomeFolder() + L"\\" + upd::kFiles[0]; if (!upd::Exists(exe)) exe = p; ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, HomeFolder().c_str(), SW_SHOWNORMAL); }

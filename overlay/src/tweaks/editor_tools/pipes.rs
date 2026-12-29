@@ -37,6 +37,8 @@ pub struct Plumbing {
     pub engine: bool,
     /// The two power nodes of a piston engine and the like are no way through.
     pub closed: bool,
+    /// Pumps only push along what is in the pipes: both sides are one system.
+    pub pump: bool,
     pub ports: Vec<Port>,
     /// Cell, side and kind of every connection.
     pub openings: Vec<(Point, i32, i32)>,
@@ -189,6 +191,27 @@ pub fn trace(input: &Input) -> Vec<Run> {
             up[a] = b;
         }
     }
+    // The pipes on both sides of a pump are one run, drawn through it.
+    let mut across: Vec<(usize, Point, Point)> = Vec::new();
+    for (&index, ids) in &own {
+        let (_, part) = parts[index];
+        let plumbing = &input.geometry[part.geometry].plumbing;
+        if !plumbing.pump {
+            continue;
+        }
+        let port = |id: usize| joints[id].port.map(|(_, port)| &plumbing.ports[port]).filter(|port| port.kind == FLUID);
+        for (i, &a) in ids.iter().enumerate() {
+            for &b in &ids[i + 1..] {
+                let (Some(from), Some(to)) = (port(a), port(b)) else { continue };
+                if through(&from.label, &to.label) {
+                    let (one, other) = (root(&mut up, a), root(&mut up, b));
+                    up[one] = other;
+                    let at = |port: &Port| add(part.position, turn(&part.matrix, port.cell));
+                    across.push((a, at(from), at(to)));
+                }
+            }
+        }
+    }
     // Pipes that meet both a shaft and a fluid are two runs in one place.
     let mut kinds = vec![0; joints.len()];
     for (id, joint) in joints.iter().enumerate() {
@@ -240,6 +263,11 @@ pub fn trace(input: &Input) -> Vec<Run> {
                 }
             }
             run.ends.push(End { cell, part: index, source });
+        }
+    }
+    for (id, from, to) in across {
+        if let Some(run) = runs.get_mut(&(root(&mut up, id), FLUID)).filter(|_| from != to) {
+            run.lines.push([from.map(f64::from), to.map(f64::from)]);
         }
     }
     // A shaft with several outputs of the same block counts them all; a long pipe draws in one piece already.
@@ -305,9 +333,88 @@ pub fn trace(input: &Input) -> Vec<Run> {
     runs
 }
 
+/// For every body the lowest one it hangs together with, over pivots, hinges, sliders, ammo belts and the like.
+/// Bodies that nothing joins become vehicles of their own when they spawn.
+pub fn assemblies(input: &Input) -> Vec<usize> {
+    let mut at: HashMap<Point, Vec<usize>> = HashMap::new();
+    for (body, (_, parts)) in input.bodies.iter().enumerate() {
+        for part in parts {
+            at.entry(part.position).or_default().push(body);
+        }
+    }
+    let mut group: Vec<usize> = (0..input.bodies.len()).collect();
+    let mut join = |a: usize, b: usize| {
+        let (low, high) = (group[a].min(group[b]), group[a].max(group[b]));
+        group.iter_mut().filter(|g| **g == high).for_each(|g| *g = low);
+    };
+    for (body, (_, parts)) in input.bodies.iter().enumerate() {
+        for part in parts {
+            let Some(other) = input.geometry[part.geometry].plumbing.other else { continue };
+            for &far in at.get(&add(part.position, turn(&part.matrix, other))).into_iter().flatten() {
+                join(body, far);
+            }
+        }
+    }
+    for &(a, b) in input.belts.iter().filter(|(a, b)| a.max(b) < &input.bodies.len()) {
+        join(a, b);
+    }
+    group
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::flight::{Geometry, Part};
     use super::*;
+
+    const LEVEL: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+    fn part(geometry: usize, position: Point) -> Part {
+        Part { geometry, position, matrix: LEVEL, contents: (0, 0.) }
+    }
+
+    #[test]
+    fn unattached_bodies_stand_alone() {
+        let hinge = Geometry { plumbing: Plumbing { other: Some([0, 1, 0]), ..Plumbing::default() }, ..Geometry::default() };
+        let input = Input {
+            geometry: vec![Geometry::default(), hinge],
+            bodies: vec![
+                (10., vec![part(0, [0, 0, 0]), part(1, [1, 0, 0])]),
+                (5., vec![part(0, [-30, 0, 0])]),
+                (2., vec![part(0, [1, 1, 0]), part(1, [1, 5, 0])]),
+                (1., vec![part(0, [1, 6, 0])]),
+                (3., vec![part(0, [40, 0, 0])]),
+            ],
+            belts: vec![(4, 2)],
+        };
+        assert_eq!(assemblies(&input), [0, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_pump_does_not_split_the_pipes() {
+        let port = |label: &str, cell| Port { kind: FLUID, label: label.to_owned(), about: String::new(), cell };
+        let pipe = Geometry {
+            pipe: true,
+            plumbing: Plumbing { openings: vec![([0; 3], 4, 0), ([0; 3], 5, 0)], ..Plumbing::default() },
+            ..Geometry::default()
+        };
+        let block = |pump| Geometry {
+            plumbing: Plumbing {
+                pump,
+                ports: vec![port("Fluid In", [0, 0, 0]), port("Fluid Out", [0, 0, 1])],
+                openings: vec![([0, 0, 0], 5, FLUID), ([0, 0, 1], 4, FLUID)],
+                ..Plumbing::default()
+            },
+            ..Geometry::default()
+        };
+        let runs = |pump| {
+            let parts = vec![part(0, [0, 0, -1]), part(1, [0, 0, 0]), part(0, [0, 0, 2])];
+            trace(&Input { geometry: vec![pipe.clone(), block(pump)], bodies: vec![(1., parts)], belts: Vec::new() })
+        };
+        let (valve, pump) = (runs(false), runs(true));
+        assert_eq!((valve.len(), pump.len()), (2, 1));
+        assert_eq!((pump[0].ends.len(), pump[0].cells.len()), (2, 4));
+        assert!(pump[0].lines.contains(&[[0., 0., 0.], [0., 0., 1.]]));
+    }
 
     #[test]
     fn labels() {

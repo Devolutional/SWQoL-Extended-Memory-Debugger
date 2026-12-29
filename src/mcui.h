@@ -154,7 +154,9 @@ static void TabMc(const Vehicle& v) {
     if (v.mcs.empty()) { ImGui::TextColored(cDim, "This vehicle has no microcontrollers."); return; }
     if (S.selMc < 0 || S.selMc >= (int)v.mcs.size()) S.selMc = 0;
     const float fs = ImGui::GetFontSize();
-    ImGui::BeginChild("mcl", ImVec2(fs * 15, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
+    const bool slim = ImGui::GetContentRegionAvail().x < fs * 50;   // next to the 3D view there is no room for a list
+    if (slim) { ImGui::SetNextItemWidth(-1); auto name = [&](int i) { auto& m = v.mcs[i]; return Fmt("%s (%dx%d)##%d", m.name.empty() ? "(unnamed)" : m.name.c_str(), m.w, m.l, i); }; if (ImGui::BeginCombo("##mcs", name(S.selMc).c_str())) { for (int i = 0; i < (int)v.mcs.size(); ++i) if (ImGui::Selectable(name(i).c_str(), i == S.selMc)) { S.selMc = i; S.selElem = 0; S.selComp = v.comps[v.mcs[i].comp].addr; } ImGui::EndCombo(); } Tip("The microcontrollers of this vehicle."); }
+    else { ImGui::BeginChild("mcl", ImVec2(fs * 15, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
     for (int i = 0; i < (int)v.mcs.size(); ++i) {
         auto& m = v.mcs[i];
         ImGui::PushID(i);
@@ -162,8 +164,7 @@ static void TabMc(const Vehicle& v) {
         Tip("%dx%d, %d elements\n%s", m.w, m.l, (int)m.elems.size(), m.desc.c_str());
         ImGui::PopID();
     }
-    ImGui::EndChild();
-    ImGui::SameLine();
+    ImGui::EndChild(); ImGui::SameLine(); }
     ImGui::BeginChild("mcr");
     const Mc& m = v.mcs[S.selMc];
     static const std::vector<Val> none;

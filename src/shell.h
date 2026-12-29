@@ -2,7 +2,7 @@
 #pragma once
 
 // ---- settings, kept in settings.txt next to the exe
-static struct Prefs { int accent = 0, scale = 100; bool narrow = false, inspector = true, update = false; } PF;
+static struct Prefs { int accent = 0, scale = 100; bool narrow = false, inspector = true, update = false; bool top = true, right = true; int topH = 1500, sideW = 3700, props = 1700; } PF;   // the vehicle editor: which parts are open and their size, in hundredths of the text height
 static float gDpi = 1; static bool gRestyle = false;
 struct AccentDef { const char* name; float r, g, b; };
 static const AccentDef kAccents[] = {{"Blue", 0.43f, 0.69f, 1.0f}, {"Orange", 1.0f, 0.58f, 0.28f}, {"Teal", 0.28f, 0.83f, 0.78f}, {"Violet", 0.70f, 0.58f, 1.0f}, {"Red", 1.0f, 0.45f, 0.45f}, {"Gray", 0.78f, 0.81f, 0.85f}};
@@ -10,10 +10,10 @@ static std::wstring PrefsPath() { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullpt
 static void LoadPrefs() {
     FILE* f = _wfopen(PrefsPath().c_str(), L"rb"); if (!f) return;
     char k[32]; int v;
-    while (fscanf(f, "%31s %d", k, &v) == 2) { std::string s = k; if (s == "accent") PF.accent = std::clamp(v, 0, (int)IM_ARRAYSIZE(kAccents) - 1); if (s == "scale") PF.scale = std::clamp(v, 80, 160); if (s == "narrow") PF.narrow = v; if (s == "inspector") PF.inspector = v; if (s == "autoupdate") PF.update = v; if (s == "rate") W.rateHz = std::clamp(v, 1, 60); }
+    while (fscanf(f, "%31s %d", k, &v) == 2) { std::string s = k; if (s == "accent") PF.accent = std::clamp(v, 0, (int)IM_ARRAYSIZE(kAccents) - 1); if (s == "scale") PF.scale = std::clamp(v, 80, 160); if (s == "narrow") PF.narrow = v; if (s == "overview") PF.top = v; if (s == "panel") PF.right = v; if (s == "overviewsize") PF.topH = std::clamp(v, 600, 5000); if (s == "panelsize") PF.sideW = std::clamp(v, 1600, 9000); if (s == "propertysize") PF.props = std::clamp(v, 800, 6000); if (s == "inspector") PF.inspector = v; if (s == "autoupdate") PF.update = v; if (s == "rate") W.rateHz = std::clamp(v, 1, 60); }
     fclose(f);
 }
-static void SavePrefs() { if (FILE* f = _wfopen(PrefsPath().c_str(), L"wb")) { fprintf(f, "accent %d\nscale %d\nnarrow %d\ninspector %d\nrate %d\nautoupdate %d\n", PF.accent, PF.scale, PF.narrow, PF.inspector, W.rateHz.load(), PF.update); fclose(f); } }
+static void SavePrefs() { if (FILE* f = _wfopen(PrefsPath().c_str(), L"wb")) { fprintf(f, "accent %d\nscale %d\nnarrow %d\ninspector %d\nrate %d\nautoupdate %d\noverview %d\npanel %d\noverviewsize %d\npanelsize %d\npropertysize %d\n", PF.accent, PF.scale, PF.narrow, PF.inspector, W.rateHz.load(), PF.update, PF.top, PF.right, PF.topH, PF.sideW, PF.props); fclose(f); } }
 
 // ---- updates from GitHub, off unless switched on in the settings or in Install.exe
 static upd::Updater gUpdate; static bool gRestart = false;
@@ -47,7 +47,7 @@ static void Theme(float scale) {
     auto& a = kAccents[PF.accent]; cAccent = ImVec4(a.r, a.g, a.b, 1);
     auto C = [&](int i, int r, int g, int b, int al = 255) { s.Colors[i] = ImVec4(r / 255.f, g / 255.f, b / 255.f, al / 255.f); };
     auto A = [&](int i, float k, float mix) { s.Colors[i] = ImVec4(a.r * k + mix, a.g * k + mix, a.b * k + mix, 1); };  // accent, darkened towards the background
-    C(ImGuiCol_Text, 228, 231, 235); C(ImGuiCol_TextDisabled, 138, 146, 156); C(ImGuiCol_WindowBg, 15, 17, 20); C(ImGuiCol_ChildBg, 0, 0, 0, 0); C(ImGuiCol_PopupBg, 27, 30, 35); C(ImGuiCol_Border, 41, 46, 53); C(ImGuiCol_Separator, 41, 46, 53);
+    C(ImGuiCol_Text, 228, 231, 235); C(ImGuiCol_TextDisabled, 138, 146, 156); C(ImGuiCol_WindowBg, 15, 17, 20); C(ImGuiCol_ChildBg, 0, 0, 0, 0); C(ImGuiCol_PopupBg, 27, 30, 35); C(ImGuiCol_ModalWindowDimBg, 0, 0, 0, 120); C(ImGuiCol_Border, 41, 46, 53); C(ImGuiCol_Separator, 41, 46, 53);
     C(ImGuiCol_FrameBg, 35, 40, 46); C(ImGuiCol_FrameBgHovered, 43, 49, 57); C(ImGuiCol_FrameBgActive, 50, 57, 66);
     C(ImGuiCol_Button, 36, 41, 47); C(ImGuiCol_ButtonHovered, 47, 53, 61); C(ImGuiCol_ButtonActive, 57, 64, 74);
     A(ImGuiCol_Header, 0.24f, 0.05f); A(ImGuiCol_HeaderHovered, 0.10f, 0.11f); A(ImGuiCol_HeaderActive, 0.32f, 0.05f);
@@ -60,13 +60,16 @@ static void Theme(float scale) {
 static void Fonts(float scale) {
     ImGuiIO& io = ImGui::GetIO(); io.Fonts->Clear();
     char win[MAX_PATH]; GetWindowsDirectoryA(win, MAX_PATH);
-    auto add = [&](std::initializer_list<const char*> files, float size) -> ImFont* { for (auto f : files) { std::string p = std::string(win) + "\\Fonts\\" + f; if (GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES) return io.Fonts->AddFontFromFileTTF(p.c_str(), size * scale); } return nullptr; };
+    auto add = [&](std::initializer_list<const char*> files, float size, bool grid = false) -> ImFont* { for (auto f : files) { std::string p = std::string(win) + "\\Fonts\\" + f; if (GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES) { ImFontConfig c; c.PixelSnapH = grid; return io.Fonts->AddFontFromFileTTF(p.c_str(), size * scale, &c); } } return nullptr; };
     if (!add({"segoeui.ttf"}, 17)) io.Fonts->AddFontDefault();
-    gMono = add({"consola.ttf"}, 15);
+    gMono = add({"consola.ttf"}, 15, true);   // every letter as wide as a whole number of pixels, so that columns line up
     gHead = add({"seguisb.ttf", "segoeuib.ttf", "segoeui.ttf"}, 22);
     gSmall = add({"seguisb.ttf", "segoeuib.ttf", "segoeui.ttf"}, 13);
 }
 static void Restyle() { const float k = gDpi * PF.scale / 100; ImGui_ImplDX11_InvalidateDeviceObjects(); Fonts(k); Theme(k); ImGui::GetIO().Fonts->Build(); }
+
+static void Inspector(const Vehicle& v);
+#include "editorui.h"
 
 // ---- pages
 struct Page { int id; const char* name; const char* find; int icon; bool vehicle, inspector; };  // vehicle: shows the one chosen in the header
@@ -74,7 +77,7 @@ struct PageGroup { const char* name; std::vector<Page> pages; };
 enum { IC_HOME, IC_BLOCK, IC_NODES, IC_CHIP, IC_DROP, IC_BOLT, IC_GEAR, IC_MAP, IC_WARN, IC_GLOBE, IC_PERSON, IC_RADIO, IC_TABLE, IC_CLASS, IC_CALL, IC_HEX, IC_PLOT, IC_WEB, IC_YOU, IC_METER, IC_LAYERS, IC_FOLDER, IC_PUZZLE };
 static const std::vector<PageGroup>& Pages() {
     static const std::vector<PageGroup> g = {
-        {"Vehicle", {{TAB_OVERVIEW, "Overview", "bodies mass", IC_HOME, true, true}, {TAB_COMPS, "Blocks", "components parts", IC_BLOCK, true, true}, {TAB_NODES, "Logic nodes", "wires signals", IC_NODES, true, true}, {TAB_MC, "Microcontrollers", "lua script", IC_CHIP, true, true}, {TAB_FLUIDS, "Fluids", "pipes tanks rooms", IC_DROP, true, true}, {TAB_ELECTRIC, "Electric", "battery power circuit", IC_BOLT, true, true}, {TAB_TORQUE, "Torque", "rps shaft engine clutch", IC_GEAR, true, true}, {TAB_MAP, "Block map", "3d view", IC_MAP, true, true}, {TAB_PROBLEMS, "Problems", "errors nan", IC_WARN, true, true}}},
+        {"Vehicle", {{TAB_OVERVIEW, "Vehicle editor", "overview bodies mass 3d view block map pipes flight float radar", IC_BLOCK, true, true}, {TAB_MAKE, "MC creator", "microcontroller mc lua script simulate monitor touch lifeboat logic new", IC_CHIP, false, false}}},
         {"World", {{TAB_WORLD, "World map", "tiles seed players", IC_GLOBE, false, false}, {TAB_PLAYER, "Player", "me health oxygen money inventory teleport", IC_YOU, false, false}, {TAB_NPCS, "NPCs", "ai characters", IC_PERSON, false, false}, {TAB_RADIOS, "Radios", "frequency signal", IC_RADIO, false, false}, {TAB_DATA, "Game data", "physics ballistics constants settings formulas calculator electric use consumption battery rules weather", IC_TABLE, true, false}}},
         {"Code", {{TAB_CLASSES, "Classes", "functions structure offsets types", IC_CLASS, true, false}, {TAB_CALLS, "Calls", "record trace functions", IC_CALL, true, false}, {TAB_MEMORY, "Memory", "hex edit bytes", IC_HEX, true, true}}},
         {"Files", {{TAB_FILES, "Files", "open vehicle microcontroller addon mission script workshop disk load save", IC_FOLDER, false, false}, {TAB_MODS, "Component mods", "workshop mod blocks definition edit lua mesh sama turbo thales jakeisloud", IC_PUZZLE, false, false}}},
@@ -151,7 +154,7 @@ static void Sidebar(float w, bool narrow) {
             const ImU32 col = ImGui::GetColorU32(on ? ImVec4(1, 1, 1, 1) : h ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : ImVec4(0.72f, 0.75f, 0.79f, 1));
             const float is = fs * 0.95f; Icon(nl, pg.icon, ImVec2(narrow ? (q.x + e.x - is) / 2 : q.x + fs * 0.45f, q.y + (row - is) / 2), is, on ? ImGui::GetColorU32(cAccent) : col);
             if (!narrow) nl->AddText(ImVec2(q.x + fs * 1.95f, q.y + (row - fs) / 2), col, pg.name); if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) Tip("%s%s%s", narrow ? pg.name : "", narrow ? "\n" : "", About(pg.id));
-            if (pg.id == TAB_PROBLEMS && bad) { std::string n = Fmt("%d", bad); ImVec2 t = ImGui::CalcTextSize(n.c_str()); if (narrow) nl->AddCircleFilled(ImVec2(e.x - 5, q.y + 7), 3.5f, ImGui::GetColorU32(cBad)); else nl->AddText(ImVec2(e.x - t.x - fs * 0.5f, q.y + (row - fs) / 2), ImGui::GetColorU32(cBad), n.c_str()); }
+            if (pg.id == TAB_OVERVIEW && bad) { std::string n = Fmt("%d", bad); ImVec2 t = ImGui::CalcTextSize(n.c_str()); if (narrow) nl->AddCircleFilled(ImVec2(e.x - 5, q.y + 7), 3.5f, ImGui::GetColorU32(cBad)); else nl->AddText(ImVec2(e.x - t.x - fs * 0.5f, q.y + (row - fs) / 2), ImGui::GetColorU32(cBad), n.c_str()); }
             if (pg.id == TAB_CALLS && Tr.on()) nl->AddCircleFilled(ImVec2(e.x - fs * 0.7f, q.y + row / 2), fs * 0.24f, ImGui::GetColorU32(cBad));
             ImGui::PopID();
         }
@@ -215,8 +218,8 @@ static void Header(const Page& pg) {
     if (gHead) ImGui::PushFont(gHead); const float hh = ImGui::GetFontSize(); ImGui::SetCursorPosY(y0 + (ImGui::GetFrameHeight() + 4 - hh) / 2); ImGui::TextUnformatted(pg.name); if (gHead) ImGui::PopFont();
     const float wide = ImGui::GetItemRectSize().x; { ImGui::SetCursorPos(ImVec2(x0 + wide + fs * .35f, y0 + (ImGui::GetFrameHeight() + 4 - fs) / 2)); const ImVec2 q = ImGui::GetCursorScreenPos(); ImGui::InvisibleButton("about", ImVec2(fs, fs)); const bool h = ImGui::IsItemHovered(); auto* dl = ImGui::GetWindowDrawList(); const ImU32 c = ImGui::GetColorU32(h ? cAccent : cDim); dl->AddCircle(ImVec2(q.x + fs / 2, q.y + fs / 2), fs * .46f, c, 0, 1.2f); const ImVec2 t = ImGui::CalcTextSize("?"); dl->AddText(ImVec2(q.x + (fs - t.x) / 2, q.y + (fs - t.y) / 2), c, "?"); if (h) { ImGui::BeginTooltip(); ImGui::PushTextWrapPos(fs * 28); ImGui::TextUnformatted(About(pg.id)); ImGui::PopTextWrapPos(); ImGui::EndTooltip(); } }
     const float after = wide + x0 + fs * 2.4f; const bool vehicle = pg.vehicle && (pg.id != TAB_DATA || S.dataVehicle);
-    if (vehicle && !(pg.id == TAB_MAP && BU.show && BU.open)) { ImGui::SetCursorPos(ImVec2(after, y0)); VehiclePicker(std::clamp(ImGui::GetWindowWidth() * 0.3f, fs * 15, fs * 28)); }
-    const bool file = pg.id == TAB_MAP && BU.show && BU.open, insp = pg.inspector && !file, exp = vehicle && !file; float right = (exp ? fs * 4.6f : 0) + (insp ? fs * 5.8f : 0);
+    if (vehicle && !(pg.id == TAB_OVERVIEW && BU.show && BU.open)) { ImGui::SetCursorPos(ImVec2(after, y0)); VehiclePicker(std::clamp(ImGui::GetWindowWidth() * 0.3f, fs * 15, fs * 28)); }
+    const bool file = pg.id == TAB_OVERVIEW && BU.show && BU.open, insp = pg.inspector && !file, exp = vehicle && !file, edit = pg.id == TAB_OVERVIEW && !file; float right = (exp ? fs * 4.6f : 0) + (insp ? fs * 5.8f : 0) + (edit ? fs * 9.6f : 0);
     if (!exp) { ImGui::SetCursorPos(ImVec2(x0, y0 + ImGui::GetFrameHeight() + 4 + fs * 0.6f)); return; }
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - right - ImGui::GetStyle().WindowPadding.x, y0 + 2));
     if (ImGui::Button("Export", ImVec2(fs * 4.6f, 0))) ImGui::OpenPopup("exp");
@@ -233,7 +236,8 @@ static void Header(const Page& pg) {
         ImGui::EndDisabled();
         ImGui::EndPopup();
     }
-    if (insp) { ImGui::SameLine(); bool on = PF.inspector; if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Header)); if (ImGui::Button("Inspector", ImVec2(fs * 5.4f, 0))) { PF.inspector = !on; SavePrefs(); } if (on) ImGui::PopStyleColor(); Tip("Panel with everything about the selected block. It opens when you select one."); }
+    if (edit) for (auto& t : {std::pair<const char*, bool*>{"Overview", &PF.top}, {"Tabs", &PF.right}}) { ImGui::SameLine(); const bool on = *t.second; if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Header)); if (ImGui::Button(t.first, ImVec2(t.second == &PF.top ? fs * 5 : fs * 3.6f, 0))) { *t.second = !on; ED.big = false; SavePrefs(); } if (on) ImGui::PopStyleColor(); Tip("%s", t.second == &PF.top ? "The strip with all vehicles and what the chosen one is made of." : "The panel on the right: logic nodes, microcontrollers, fluids, electric, torque, problems and blocks."); }
+    if (insp) { ImGui::SameLine(); bool on = PF.inspector; if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Header)); if (ImGui::Button("Properties", ImVec2(fs * 5.4f, 0))) { PF.inspector = !on; SavePrefs(); } if (on) ImGui::PopStyleColor(); Tip("Panel with everything about the selected block. It opens when you select one."); }
     ImGui::SetCursorPos(ImVec2(x0, y0 + ImGui::GetFrameHeight() + 4 + fs * 0.6f));
 }
 
@@ -279,9 +283,10 @@ static void QuickJump() {
         was = q; sel = 0; hits.clear();
         auto add = [&](std::string n, std::string k, std::function<void()> f) { if (hits.size() < 60) hits.push_back({std::move(n), std::move(k), std::move(f)}); };
         for (auto& g : Pages()) for (auto& p : g.pages) if (Match(std::string(p.name) + " " + p.find, q)) { int id = p.id; add(p.name, "Page", [id] { S.gotoTab = id; }); }
+        for (auto& t : kEditorTabs) if (Match(std::string(t.name) + " wires signals lua script pipes tanks rooms battery power rps shaft engine errors nan parts components", q)) { int id = t.id; add(t.name, "Vehicle editor", [id] { S.gotoTab = id; }); }
         if (q[0]) {
             if (S.snap) for (auto& v : S.snap->vehicles) if (Match(VehName(*v) + Fmt(" %d", v->id), q)) add(VehName(*v), Fmt("Vehicle, %d blocks", (int)v->comps.size()), [v] { PickVehicle(*v); });
-            if (auto v = S.live.veh) { int n = 0; for (int i = 0; i < (int)v->comps.size() && n < 14; ++i) if (Match(v->comps[i].title() + " " + v->comps[i].def->key, q)) { ++n; add(v->comps[i].title(), Fmt("Block at %d, %d, %d", v->comps[i].pos.x, v->comps[i].pos.y, v->comps[i].pos.z), [v, i] { SelectComp(*v, i, true); if (!PageOf(gPage).inspector || !PF.inspector) S.gotoTab = TAB_COMPS; }); } }
+            if (auto v = S.live.veh) { int n = 0; for (int i = 0; i < (int)v->comps.size() && n < 14; ++i) if (Match(v->comps[i].title() + " " + v->comps[i].def->key, q)) { ++n; add(v->comps[i].title(), Fmt("Block at %d, %d, %d", v->comps[i].pos.x, v->comps[i].pos.y, v->comps[i].pos.z), [v, i] { SelectComp(*v, i, true); if (gPage != TAB_OVERVIEW || !PF.inspector) S.gotoTab = TAB_COMPS; }); } }
             if (CU.map) {
                 auto& m = *CU.map; int n = 0;
                 for (auto& k : CU.known) if (Match(k.second->name, q)) { int f = m.slotFn(k.first.first, k.first.second); add(ClsShort(k.first.first) + "::" + k.second->name, "Function", [f] { OpenFn(f); }); }

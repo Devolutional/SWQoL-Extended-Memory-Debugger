@@ -42,13 +42,17 @@ static void World3DFigures() {
     LandMesh t; World3D::box(t, {-.25f, 0, -.25f}, {.25f, .5f, .25f}, 0xFFFFFFFF); World3D::upload(gDev, W3.thing, t);
 }
 static void MapMenu();   // worldui.h
+static const RadarHit* MapHit() { if (M.sel == SEL_HIT) for (auto& h : RH.hits) if (HitKey(h) == M.key) return &h; return nullptr; }
+static void ShowHit(const RadarHit& h) { M.threeD = M.radar = M.follow = true; ShowOnMap(SEL_HIT, HitKey(h), {h.at[0], h.at[1], h.at[2]}); }
+// Radars that may be shown: on somebody else's server that hides vehicles, only of vehicles the map shows as well.
+static bool RadarShown(const World& w, const Vehicle& v) { if (!w.hideVehicles) return true; for (auto& q : w.vehs) if (q.vehicle == v.addr) return true; return false; }
 
 static void MapView3D(const World& w, const Ref& y) {
     const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz = ImGui::GetContentRegionAvail(); if (sz.x < 80 || sz.y < 80) return; ImGuiIO& io = ImGui::GetIO(); const float fs = ImGui::GetFontSize(); const ImVec2 p1(p0.x + sz.x, p0.y + sz.y);
     ImGui::InvisibleButton("world3", sz, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle); const bool hov = ImGui::IsItemHovered(); Orbit& cam = W3.view.cam;
     if (M.scene != w.scene || M.mpp <= 0) { if (M.scene != w.scene) { M.sel = SEL_NONE; M.marker = false; } M.scene = w.scene; const P3* c = y.ok ? &y.pos : nullptr; for (auto& v : w.vehs) if (!c && !v.isStatic) c = &v.pos; M.cx = c ? c->x : 0; M.cz = c ? c->z : 0; M.mpp = c ? .12 : 20; M.height = c ? c->y : 0; M.grid = OnMoon({M.cx, 0, 0}); W3.dist = 0; }
     const float focal = cam.focal(); if (W3.dist <= 0) { cam.yaw = 3.14159f + .5f; cam.pitch = .5f; } W3.dist = float(M.mpp * sz.y * focal / 2);   // the flat map and this one share place and zoom
-    if (M.follow) { const P3* c = y.ok ? &y.pos : nullptr; if (M.sel == SEL_OBJ) for (auto& o : w.objs) if (o.addr == M.key) c = &o.pos; if (M.sel == SEL_VEH) for (auto& v : w.vehs) if (v.addr == M.key) c = &v.pos; if (c) { M.cx = c->x; M.cz = c->z; M.height = c->y; } }
+    if (M.follow) { const P3* c = y.ok ? &y.pos : nullptr; if (M.sel == SEL_OBJ) for (auto& o : w.objs) if (o.addr == M.key) c = &o.pos; if (M.sel == SEL_VEH) for (auto& v : w.vehs) if (v.addr == M.key) c = &v.pos; P3 hit; if (auto* h = MapHit()) { hit = {h->at[0], h->at[1], h->at[2]}; c = &hit; } if (c) { M.cx = c->x; M.cz = c->z; M.height = c->y; } }
     cam.target = {}; if (hov && io.MouseWheel) W3.dist *= powf(.85f, io.MouseWheel); W3.dist = std::max(2.f, std::min(60000.f, W3.dist)); cam.dist = W3.dist; M.mpp = W3.dist * 2 / (sz.y * focal);
     if (ImGui::IsItemActive()) {
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4)) { cam.yaw += io.MouseDelta.x * .007f; cam.pitch = std::max(-.6f, std::min(1.55f, cam.pitch + io.MouseDelta.y * .007f)); }
@@ -77,13 +81,14 @@ static void MapView3D(const World& w, const Ref& y) {
     struct Box { P3 at; float r; }; std::map<u64, Box> size;   // of vehicles, for clicking
     if (M.vehs && S.proc) for (auto& e : W3.vehs) {
         auto& k = e.second; if (!k.from) continue; for (size_t b = 0; b < k.bodies.size() && b < k.from->bodies.size(); ++b) {
-            double m[16]; if (!S.proc->read(k.from->bodies[b].addr + L::B_XFORM, m, sizeof m) || BadF((float)m[12])) continue; World3D::Place p; for (int i = 0; i < 3; ++i) { p.x[i] = (float)m[i]; p.y[i] = (float)m[4 + i]; p.z[i] = (float)m[8 + i]; } const V3 c = rel({m[12], m[13], m[14]}); p.at[0] = c.x; p.at[1] = c.y; p.at[2] = c.z;
+            double m[16]; if (!S.proc->read(k.from->bodies[b].addr + L::B_XFORM, m, sizeof m) || BadF((float)m[12])) continue; World3D::Place p; for (int i = 0; i < 3; ++i) { p.x[i] = (float)m[i]; p.y[i] = (float)m[4 + i]; p.z[i] = (float)m[8 + i]; } V3 com; if (!S.proc->read(k.from->bodies[b].addr + L::B_CENTER, &com, 12) || !Flight::good(com)) com = {};   // the game keeps the place of the center of mass, the blocks count from the vehicle's origin
+            const V3 c = rel({m[12], m[13], m[14]}); for (int i = 0; i < 3; ++i) p.at[i] = (&c.x)[i] - p.x[i] * com.x - p.y[i] * com.y - p.z[i] * com.z;
             W3.view.draw(k.bodies[b], p); if (!b) size[e.first] = {{m[12], m[13], m[14]}, 0};
         }
     }
     auto kind = [](const WObj& o) { return o.peer >= 0 ? 2 : o.type == 1 ? 1 : o.type == 59 || o.type == 72 ? 3 : 4; }; auto shown = [&](const WObj& o) { const int k = kind(o); return k == 2 ? M.players : k == 1 ? M.npcs : k == 3 ? M.animals : M.items; };
     for (auto& o : w.objs) {
-        if (!shown(o) || OnMoon(o.pos) != (M.grid == 1)) continue; const V3 c = rel(o.pos); if (Dot(c, c) > 9e6f) continue; const int k = kind(o); World3D::Place p; const float a = float(o.yaw * .0174533), s = o.scale > 0 ? o.scale : 1; p.x[0] = cosf(a) * s; p.x[2] = -sinf(a) * s; p.y[1] = s; p.z[0] = sinf(a) * s; p.z[2] = cosf(a) * s; p.at[0] = c.x; p.at[1] = c.y - (o.person() ? .9f : 0); p.at[2] = c.z;
+        if (!shown(o) || OnMoon(o.pos) != (M.grid == 1)) continue; const V3 c = rel(o.pos); if (Dot(c, c) > 9e6f) continue; const int k = kind(o); World3D::Place p; const float s = o.scale > 0 ? o.scale : 1; for (int i = 0; i < 3; ++i) { p.x[i] = o.ax[0][i] * s; p.y[i] = o.ax[1][i] * s; p.z[i] = o.ax[2][i] * s; p.at[i] = (&c.x)[i] - (o.person() ? .9f * o.ax[1][i] : 0); }
         W3.view.draw(k == 4 ? W3.thing : k == 3 ? W3.animal : o.alive() ? W3.man : W3.dead, p, (ObjColor(o, y) & 0xFFFFFF) | 0x90000000);
     }
     if (!M.grid) W3.view.water(gDev, float(-mid.y)); auto* pic = W3.view.finish(); auto* dl = ImGui::GetWindowDrawList(); dl->AddImage((ImTextureID)(intptr_t)pic, p0, ImVec2(p0.x + (int)sz.x, p0.y + (int)sz.y)); dl->PushClipRect(p0, p1, true);
@@ -109,7 +114,34 @@ static void MapView3D(const World& w, const Ref& y) {
     for (auto& o : w.objs) {
         if (!shown(o) || OnMoon(o.pos) != (M.grid == 1)) continue; ImVec2 q; float k; if (!spot(o.pos, q, &k)) continue; const bool sel = M.sel == SEL_OBJ && M.key == o.addr; const ImU32 col = ObjColor(o, y); if (k < 5 || sel) dl->AddCircleFilled(q, sel ? 4.f : 2.5f, col);
         auto* tv = o.tgtVeh >= 0 ? w.veh(o.tgtVeh) : nullptr; auto* tc = o.tgtChar >= 0 ? w.obj(o.tgtChar) : nullptr; if (tv || tc) line(o.pos, tv ? tv->pos : tc->pos, IM_COL32(255, 90, 80, sel ? 230 : 110), sel ? 2.f : 1.f);
+        if (o.person() && o.alive() && (sel || o.peer >= 0)) { const P3 e{o.pos.x + o.ax[1][0] * .7, o.pos.y + o.ax[1][1] * .7, o.pos.z + o.ax[1][2] * .7}; auto far_ = [&](double d) { return P3{e.x + o.look[0] * d, e.y + o.look[1] * d, e.z + o.look[2] * d}; }; line(e, far_(o.peer >= 0 ? 4 : 2.5), col, 2); }   // where the eyes point
         if (M.labels && (sel || o.peer >= 0 || (o.person() && k > 6))) tag({q.x, q.y - k * .9f}, o.title(), col, sel); touch(q, std::min(30.f, k * .6f), SEL_OBJ, o.addr, o.title() + (o.person() && o.peer < 0 ? "\n" + StateText(o) + "\n" + Relate(o, y).text : ""), o.pos);
+    }
+    if (M.radar && S.proc && S.snap) {
+        ReadRadars(); const Proc& P = *S.proc; const double now = ImGui::GetTime(); auto to = [](const P3& a, V3 d, double k) { return P3{a.x + d.x * k, a.y + d.y * k, a.z + d.z * k}; };
+        static std::shared_ptr<const Snapshot> of; static std::vector<std::shared_ptr<const Vehicle>> with; if (of != S.snap) { of = S.snap; with.clear(); for (auto& v : of->vehicles) for (auto& c : v->comps) if (c.def && (c.def->type == 56 || (c.def->type == 16 && c.def->key.find("radar") != std::string::npos))) { with.push_back(v); break; } }
+        for (auto& v : with) {
+            if (!RadarShown(w, *v)) continue; std::map<int, BodyPlace> at; const bool sel = M.sel == SEL_VEH && [&] { for (auto& q : w.vehs) if (q.addr == M.key) return q.vehicle == v->addr; return false; }();
+            for (int i = 0; i < (int)v->comps.size(); ++i) {
+                if (!v->comps[i].def || (v->comps[i].def->type != 56 && v->comps[i].def->type != 16)) continue; RadarBeam r; if (!RadarBeam::read(P, *v, i, r) || (M.radarOn && !r.on)) continue;
+                auto b = at.find(r.body); if (b == at.end()) b = at.emplace(r.body, BodyPlace(P, v->bodies[r.body].addr)).first; if (!b->second.ok) continue;
+                const P3 o = b->second.point(r.at); if (OnMoon(o) != (M.grid == 1)) continue; const double far_ = r.range * M.radarLen / 100; const ImU32 c = r.on ? IM_COL32(90, 230, 150, sel ? 220 : 130) : IM_COL32(150, 158, 168, 110);
+                r.lines([&](V3 p, V3 q, bool edge) { line(edge ? o : to(o, b->second.way(p), far_), to(o, b->second.way(q), far_), c, sel ? 1.8f : 1.2f); });
+                line(o, to(o, b->second.way(r.aim(0, 0, r.yaw)), far_), IM_COL32(90, 230, 150, r.on ? 200 : 70), 1.2f);
+                ImVec2 q; if (M.labels && spot(o, q) && Dot(rel(o), rel(o)) < 4e6f) tag({q.x, q.y + fs * 2.4f}, v->comps[i].title() + ": " + r.text() + (r.on ? "" : ", off"), c | 0xFF000000, sel);
+            }
+        }
+        std::map<u64, int> many; std::vector<ImVec4> tags; for (auto& h : RH.hits) {   // the targets, where the radar says they are
+            if (!RadarShown(w, *h.from)) continue; const u64 key = HitKey(h); const bool sel = M.sel == SEL_HIT && M.key == key, old = now - h.seen > .5; const P3 p{h.at[0], h.at[1], h.at[2]}; if (OnMoon(p) != (M.grid == 1)) continue; const ImU32 c = old ? IM_COL32(170, 160, 120, 200) : IM_COL32(255, 210, 70, 255);
+            BodyPlace b(P, h.from->bodies[h.from->comps[h.comp].body].addr); auto& rc = h.from->comps[h.comp]; if (b.ok) line(b.point({(float)rc.pos.x, (float)rc.pos.y, (float)rc.pos.z}), p, IM_COL32(255, 210, 70, sel ? 200 : 70), sel ? 1.8f : 1);
+            if (auto t = RH.trail.find(key); t != RH.trail.end()) for (size_t i = 1; i < t->second.size(); ++i) line(t->second[i - 1].second, t->second[i].second, IM_COL32(255, 160, 60, std::max(30, int(220 - (now - t->second[i].first) * 3.3))), sel ? 2.5f : 1.6f);
+            if (p.y > 4) line(p, {p.x, 0, p.z}, IM_COL32(255, 210, 70, 60), 1); const P3 s = HitSpeed(h); if (s.x || s.y || s.z) line(p, {p.x + s.x * 3, p.y + s.y * 3, p.z + s.z * 3}, IM_COL32(120, 200, 255, 230), 2);   // where it is in 3 seconds
+            ImVec2 q; float k; if (!spot(p, q, &k)) continue; const float r = std::max(7.f, std::min(60.f, k * 2.5f)); for (int i = 0; i < 4; ++i) { const float x = i & 1 ? r : -r, z = i & 2 ? r : -r, l = r * .45f; dl->AddLine({q.x + x, q.y + z}, {q.x + x - (x > 0 ? l : -l), q.y + z}, c, sel ? 2.4f : 1.6f); dl->AddLine({q.x + x, q.y + z}, {q.x + x, q.y + z - (z > 0 ? l : -l)}, c, sel ? 2.4f : 1.6f); }
+            if (M.labels && (many[h.thing]++ < 3 || sel)) { const double v = sqrt(s.x * s.x + s.y * s.y + s.z * s.z); const std::string a = Fmt("ID %d  ", h.slot) + HitName(h) + (old ? Fmt(", %.0f s ago", std::max(1., now - h.seen)) : v > .5 ? Fmt(", %.0f m/s", v) : ""), e = HitData(h); float y0 = q.y + r + 6; const float wd = std::max(ImGui::CalcTextSize(a.c_str()).x, ImGui::CalcTextSize(e.c_str()).x);
+                for (size_t i = 0; i < tags.size(); ++i) if (q.x - wd / 2 - 5 < tags[i].z && q.x + wd / 2 + 5 > tags[i].x && y0 < tags[i].w && y0 + fs * 2 + 5 > tags[i].y) { y0 = tags[i].w + 3; i = (size_t)-1; }   // below the texts that are there already
+                tags.push_back({q.x - wd / 2 - 5, y0, q.x + wd / 2 + 5, y0 + fs * 2 + 5}); dl->AddRectFilled({q.x - wd / 2 - 5, y0}, {q.x + wd / 2 + 5, y0 + fs * 2 + 5}, IM_COL32(12, 16, 22, 205), 4); dl->AddText({q.x - wd / 2, y0 + 1}, c, a.c_str()); dl->AddText({q.x - wd / 2, y0 + fs + 2}, IM_COL32(210, 216, 224, 255), e.c_str()); }
+            touch(q, r, SEL_HIT, key, Fmt("ID %d on ", h.slot) + h.from->comps[h.comp].title() + "\n" + VehName(*h.from), p);
+        }
     }
     for (auto& t : later) tag(t.at, t.name, IM_COL32(190, 200, 212, 170), t.sel);
     if (M.shots) for (auto& s : w.shots) { ImVec2 o; if (spot(s.pos, o)) dl->AddCircleFilled(o, 2.5f, IM_COL32(255, 240, 160, 255)); }

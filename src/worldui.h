@@ -2,6 +2,9 @@
 #pragma once
 static TileArt gArt;
 static std::shared_ptr<const World> gWorld;
+static std::string HitWho(const double* at) {
+    const WObj* b = nullptr; double best = 2.5; if (gWorld) for (auto& o : gWorld->objs) { const double x = o.pos.x - at[0], y = o.pos.y - at[1], z = o.pos.z - at[2], d = sqrt(x * x + y * y + z * z); if (d < best) { best = d; b = &o; } } return b ? b->title() : "";
+}
 static std::shared_ptr<const GameTables> gTables;
 static std::string gGameDir;
 
@@ -189,7 +192,7 @@ static void PullWorld() {
     std::shared_ptr<const World> w;
     { std::lock_guard<std::mutex> g(W.mu); w = W.world; gTables = W.tables; gGameDir = W.gameDir; }
     if (w == gWorld) return;
-    gWorld = w;
+    gWorld = w; if (w) RadarBeam::endless = w->setting(0x33);
     if (!w) { gClock.h.clear(); return; }
     TrackClock(*w); TrackNpcs(*w);
 }
@@ -216,12 +219,12 @@ static void SeatLinks(const World& w, const WObj& o) {
     auto* v = w.veh(o.seatVehId);
     if (!v) { ImGui::TextColored(cDim, "In vehicle %d, which is gone", o.seatVehId); return; }
     auto link = [](const std::string& t, int id) { ImGui::PushID(id); ImGui::PushStyleColor(ImGuiCol_Text, cAccent); const bool r = ImGui::Selectable(t.c_str(), false, 0, ImGui::CalcTextSize(t.c_str())); ImGui::PopStyleColor(); ImGui::PopID(); return r; };
-    ImGui::TextColored(cDim, "Rides in"); ImGui::SameLine(); if (link(Fmt("%s (ID %d)", v->title().c_str(), v->id), 71)) Goto(*v); Tip("Opens this vehicle on the Overview page.");
+    ImGui::TextColored(cDim, "Rides in"); ImGui::SameLine(); if (link(Fmt("%s (ID %d)", v->title().c_str(), v->id), 71)) Goto(*v); Tip("Opens this vehicle in the vehicle editor.");
     ImGui::SameLine(); ImGui::TextColored(cDim, "seat"); ImGui::SameLine(); if (link(SeatText(o), 72)) GotoSeat(*v, o); Tip("Opens the vehicle and selects this seat.");
 }
 
 // ---------------------------------------------------------------- World tab
-enum { SEL_NONE, SEL_TILE, SEL_OBJ, SEL_VEH, SEL_ZONE, SEL_VOLCANO, SEL_OIL, SEL_STORM };
+enum { SEL_NONE, SEL_TILE, SEL_OBJ, SEL_VEH, SEL_ZONE, SEL_VOLCANO, SEL_OIL, SEL_STORM, SEL_HIT };
 static struct {
     double cx = 0, cz = 0, mpp = 0;  // centre and metres per pixel, 0: fit on first use
     int grid = 0;                    // 0 world, 1 moon
@@ -233,7 +236,7 @@ static struct {
     char find[64] = "";
     int list = 0;
     u64 scene = 0;
-    bool threeD = true; double height = 0;   // height: of the last thing the map was centred on
+    bool radar = true, radarOn = true; float radarLen = 100; bool threeD = true; double height = 0;   // height: of the last thing the map was centred on
 } M;
 static P3 MenuAt;
 static bool OnMoon(const P3& p) { return p.x > 156000; }  // the game keeps the moon 200 km east of the world
@@ -272,7 +275,7 @@ static void ObjDetails(const World& w, const WObj& o, const Ref& y) {
     if (KVBegin("od")) {
         Place(o.pos, y);
         KV("Object ID", std::to_string(o.id), "The object_id addon scripts use.");
-        KV("Heading", Fmt("%.0f°", o.yaw));
+        KV("Heading", Fmt("%.0f°", o.yaw)); if (o.person()) KV("Looks", Fmt("%.0f\xC2\xB0 %s", fabsf(o.pitch), o.pitch < 0 ? "down" : "up"));
         KV("Loaded", o.active ? "yes" : "no, too far from any player", "Objects far from every player are only stored. Their physics and AI do not run.");
         if (o.type == 1) {
             KV("Health", Fmt("%.0f", o.hp), nullptr, o.hp <= 0 ? cBad : ImVec4(0, 0, 0, 0));
@@ -345,15 +348,16 @@ static const WTile* TileAt(const World& w, double x, double z) {
     return it == ix.end() ? nullptr : &(*w.tiles)[it->second];
 }
 
+static const RadarHit* MapHit(); static bool RadarShown(const World& w, const Vehicle& v); static void MapMenu();   // map3dui.h and below
 static void MapSide(const World& w, const Ref& y) {
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##mf", "Find by name, ID, type or tag", M.find, sizeof M.find);
-    static const char* kinds[] = {"Vehicles", "NPCs", "Players", "Animals", "Objects", "Zones", "Places"};
-    int n[7] = {(int)w.vehs.size(), 0, 0, 0, 0, (int)w.zones.size(), 0};
+    static const char* kinds[] = {"Vehicles", "NPCs", "Players", "Animals", "Objects", "Zones", "Places", "Radar targets"};
+    ReadRadars(); int n[8] = {(int)w.vehs.size(), 0, 0, 0, 0, (int)w.zones.size(), 0, (int)RH.hits.size()};
     for (auto& o : w.objs) n[o.peer >= 0 ? 2 : o.type == 1 ? 1 : o.type == 59 || o.type == 72 ? 3 : 4]++;
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##mk", Fmt("%s (%d)", kinds[M.list], n[M.list]).c_str())) {
-        for (int i = 0; i < 7; ++i) if (ImGui::Selectable(i < 6 ? Fmt("%s (%d)", kinds[i], n[i]).c_str() : kinds[i], i == M.list)) M.list = i;
+        for (int i = 0; i < 8; ++i) if (ImGui::Selectable(i != 6 ? Fmt("%s (%d)", kinds[i], n[i]).c_str() : kinds[i], i == M.list)) M.list = i;
         ImGui::EndCombo();
     }
     struct Row { std::string name, right; int kind; u64 key; P3 p; double d; ImU32 c; };
@@ -366,12 +370,16 @@ static void MapSide(const World& w, const Ref& y) {
     if (M.list == 0) for (auto& v : w.vehs) add(v.title(), v.tags, SEL_VEH, v.addr, v.pos, y.owns(v.id) ? IM_COL32(80, 210, 255, 255) : v.loaded ? IM_COL32(255, 255, 255, 255) : IM_COL32(160, 165, 175, 255));
     if (M.list >= 1 && M.list <= 4) for (auto& o : w.objs) { int k = o.peer >= 0 ? 2 : o.type == 1 ? 1 : o.type == 59 || o.type == 72 ? 3 : 4; if (k == M.list) add(o.title(), NameOf(kObjTypes, o.type) + " " + NameOf(kOutfits, o.outfit), SEL_OBJ, o.addr, o.pos, ObjColor(o, y)); }
     if (M.list == 5) for (auto& z : w.zones) add(z.name.empty() ? "zone" : z.name, z.tags, SEL_ZONE, z.addr, z.pos, IM_COL32(250, 220, 90, 255));
+    if (M.list == 7) for (auto& h : RH.hits) if (RadarShown(w, *h.from)) add(Fmt("%d  ", h.slot) + HitName(h) + ", by " + VehName(*h.from), h.from->comps[h.comp].title(), SEL_HIT, HitKey(h), {h.at[0], h.at[1], h.at[2]}, ImGui::GetTime() - h.seen > .5 ? IM_COL32(170, 160, 120, 255) : IM_COL32(255, 210, 70, 255));
     if (M.list == 6 && w.tiles) {
         for (auto& t : *w.tiles) if (t.grid == M.grid && (M.find[0] || t.name.compare(0, 6, "island") == 0)) add(t.name, "tile", SEL_TILE, t.addr ^ (u64)((t.x + 1000) * 4096 + t.z + 1000), {t.x * 1000.0, 0, t.z * 1000.0}, IM_COL32(164, 184, 117, 255));
         for (auto& v : w.volcanos) add("volcano", "", SEL_VOLCANO, v.addr, v.pos, IM_COL32(255, 100, 60, 255));
         for (auto& v : w.oil) add("oil deposit", "", SEL_OIL, v.addr, v.pos, IM_COL32(200, 150, 255, 255));
     }
-    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.d < b.d; });
+    static std::unordered_map<u64, int> order; static bool held = false;   // under the mouse the rows stay where they are: choosing one changes the distances
+    auto at = [&](const Row& r) { auto i = order.find(r.key); return !held ? 0 : i == order.end() ? 1 << 30 : i->second; };
+    std::sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) { const int i = at(a), j = at(b); return i != j ? i < j : a.d < b.d; });
+    if (!held) { order.clear(); for (auto& r : rows) order.emplace(r.key, (int)order.size()); }
     ImGui::BeginChild("ml", ImVec2(0, ImGui::GetContentRegionAvail().y * 0.42f), ImGuiChildFlags_Borders);
     if (rows.empty()) ImGui::TextColored(cDim, "Nothing here");
     ImGuiListClipper cl; cl.Begin((int)rows.size());
@@ -387,6 +395,7 @@ static void MapSide(const World& w, const Ref& y) {
         dl->AddText(ImVec2(p.x + ww - rw, p.y), ImGui::GetColorU32(cDim), r.right.c_str());
         ImGui::PopID();
     }
+    held = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     ImGui::EndChild();
     ImGui::BeginChild("mdet");
     bool any = false;
@@ -395,6 +404,18 @@ static void MapSide(const World& w, const Ref& y) {
         if (!any && w.props) for (auto& o : *w.props) if (o.addr == M.key) { ObjDetails(w, o, y); any = true; }
     }
     if (M.sel == SEL_VEH) for (auto& v : w.vehs) if (v.addr == M.key) { VehDetails(w, v, y); any = true; }
+    if (auto* h = MapHit()) {
+        any = true; const P3 p{h->at[0], h->at[1], h->at[2]}, s = HitSpeed(*h); const double flat = sqrt(s.x * s.x + s.z * s.z); ImGui::TextWrapped("Radar target %d: %s", h->slot, HitName(*h).c_str());
+        if (ImGui::SmallButton("Open the radar")) { OpenVehicle(*h->from); SelectComp(*h->from, h->comp, true); S.gotoTab = TAB_COMPS; } if (h->on) { ImGui::SameLine(); if (ImGui::SmallButton("Open the target")) { OpenVehicle(*h->on); S.gotoTab = TAB_OVERVIEW; } }
+        PlaceButtons(p, 0);
+        if (KVBegin("hd")) {
+            KV("ID", Fmt("%d", h->slot), "The place on the radar's composite."); KV("Channels", Fmt("on/off %d, numbers %d to %d", h->slot, h->slot * 4 - 3, h->slot * 4)); KV("Radar", h->from->comps[h->comp].title() + " on " + VehName(*h->from));
+            KV("Distance", Fmt("%.1f m", h->distance)); KV("Azimuth", Fmt("%+.4f turns, %+.1f\xC2\xB0", h->azimuth, h->azimuth * 360)); KV("Elevation", Fmt("%+.4f turns, %+.1f\xC2\xB0", h->elevation, h->elevation * 360));
+            const double gone = ImGui::GetTime() - h->seen; KV("Age", gone > .25 ? Fmt("seen %.1f s ago", gone) : Fmt("%.0f ticks", h->age)); if (h->on) KV("Body hit", Fmt("%d", h->on->bodies[h->body].id));
+            Place(p, y); KV("Speed", Fmt("%.1f m/s", sqrt(flat * flat + s.y * s.y))); if (flat > .5) KV("Course", Fmt("%.0f\xC2\xB0", Bearing({}, s))); KV("Climbs", Fmt("%+.1f m/s", s.y)); ImGui::EndTable();
+        }
+        ImGui::TextColored(cDim, "Distance and angles are what logic gets, noise included.\nPosition, speed and course are measured from where it was found.");
+    }
     if (M.sel == SEL_ZONE) for (auto& z : w.zones) if (z.addr == M.key) {
         any = true;
         ImGui::TextWrapped("%s", z.name.empty() ? "Zone" : z.name.c_str());
@@ -436,7 +457,6 @@ static void MapSide(const World& w, const Ref& y) {
     ImGui::EndChild();
 }
 
-static void MapMenu();
 static ImU32 SkyColor(int mode, const Weather& k) {
     if (mode == 1) { float f = std::min(1.f, k.speed / 40); return IM_COL32(60 + (int)(195 * f), (int)(200 - 120 * f), 255 - (int)(200 * f), 30 + (int)(130 * f)); }
     if (mode == 2) return IM_COL32(60, 110, 255, (int)(170 * k.rain));
@@ -664,13 +684,14 @@ static void TabWorld() {
         ImGui::Checkbox("Vehicles", &M.vehs); ImGui::Checkbox("Players", &M.players); ImGui::Checkbox("NPCs", &M.npcs); ImGui::Checkbox("Animals and creatures", &M.animals); ImGui::Checkbox("Objects and fires", &M.items);
         ImGui::Checkbox(Fmt("Loot spots (%d)", w.props ? (int)w.props->size() : 0).c_str(), &M.loot);
         ImGui::Checkbox("Shells and bullets in flight", &M.shots);
+        if (M.threeD) { ImGui::Checkbox("Radars and their targets", &M.radar); Tip("The field of view of every radar, and each target where the radar found it: ID, distance, azimuth, elevation, the path it took and where it is going."); if (M.radar) { ImGui::Indent(); ImGui::Checkbox("Only radars that are on", &M.radarOn); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9); ImGui::SliderFloat("##rl", &M.radarLen, 1, 100, "%.0f%% of the range"); ImGui::Unindent(); } }
         ImGui::Separator();
         ImGui::Checkbox("Zones", &M.zones); ImGui::Checkbox("Volcanoes", &M.volcanos); ImGui::Checkbox("Oil deposits", &M.oil); ImGui::Checkbox("Storms", &M.storms);
         ImGui::EndPopup();
     }
     static const char* skies[] = {"No weather", "Wind", "Rain", "Fog", "Temperature"};
     ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.5f); ImGui::Combo("##sky", &M.sky, skies, 5);
-    ImGui::SameLine(); ImGui::Checkbox("Follow", &M.follow); Tip("Keeps the selected vehicle or object in the middle, or you if nothing is selected.");
+    ImGui::SameLine(); ImGui::Checkbox("Follow", &M.follow); Tip("Keeps the selected vehicle, object or radar target in the middle, or you if nothing is selected.");
     ImGui::SameLine(); if (ImGui::Button("Me") && y.ok) { M.cx = y.pos.x; M.cz = y.pos.z; M.height = y.pos.y; M.grid = OnMoon(y.pos); if (M.threeD) M.mpp = std::min(M.mpp, .1); }
     ImGui::SameLine(); if (ImGui::Button("All")) {
         double a = 1e9, b = -1e9, c = 1e9, d = -1e9;
@@ -713,14 +734,6 @@ static void NpcTimeline(const NpcTrack& t) {
 }
 #include "npcui.h"
 #include "ownui.h"
-
-static void TabOverview(const Vehicle* v) {
-    const float fs = ImGui::GetFontSize();
-    ImGui::BeginChild("ovl", ImVec2(std::max(fs * 17, ImGui::GetContentRegionAvail().x * 0.3f), 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX); WorldVehicles(); ImGui::EndChild();
-    ImGui::SameLine(); ImGui::BeginChild("ovr");
-    if (v) VehicleOverview(*v); else ImGui::TextColored(cDim, "%s", gWorld && !gWorld->vehs.empty() ? "Click a loaded vehicle to see what it is made of." : S.status.c_str());
-    ImGui::EndChild();
-}
 
 // Who sits in a vehicle, for its Overview page.
 static void CrewTable(const Vehicle& v) {
@@ -799,7 +812,7 @@ static void TabNpcs() {
             if (ImGui::BeginPopupContextItem("nm")) { auto* sv = o.seatVehId >= 0 ? w.veh(o.seatVehId) : nullptr; if (ImGui::MenuItem("Open its vehicle", nullptr, false, sv != nullptr)) Goto(*sv); if (ImGui::MenuItem("Select its seat", nullptr, false, sv && SeatBlock(o))) GotoSeat(*sv, o); if (ImGui::MenuItem("Show on map")) ShowOnMap(SEL_OBJ, o.addr, o.pos); if (ImGui::MenuItem("Copy object ID")) Copy(std::to_string(o.id)); if (ImGui::MenuItem("Show in memory")) OpenMemory(o.addr); ImGui::EndPopup(); }
             ImGui::TableNextColumn(); ImGui::TextColored(o.hp <= 0 ? cBad : o.hp < 50 ? cWarn : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%.0f", o.hp);
             auto* v = o.seatVehId >= 0 ? w.veh(o.seatVehId) : nullptr;
-            ImGui::TableNextColumn(); if (v) { if (Link(Fmt("%s (%d)", v->title().c_str(), v->id), 61)) Goto(*v); Tip("%s, ID %d\nClick to open it on the Overview page.", v->title().c_str(), v->id); } else ImGui::TextColored(cDim, o.active ? "on foot" : "not loaded");
+            ImGui::TableNextColumn(); if (v) { if (Link(Fmt("%s (%d)", v->title().c_str(), v->id), 61)) Goto(*v); Tip("%s, ID %d\nClick to open it in the vehicle editor.", v->title().c_str(), v->id); } else ImGui::TextColored(cDim, o.active ? "on foot" : "not loaded");
             ImGui::TableNextColumn(); if (v) { if (Link(SeatText(o), 62)) GotoSeat(*v, o); if (ImGui::IsItemHovered()) { auto* sb = SeatBlock(o); ImGui::SetTooltip("%s (%s)\nClick to open the vehicle with this seat selected.", (sb ? sb->title() : SeatText(o)).c_str(), SeatName(o.seatType)); } } else ImGui::TextColored(cDim, "-");
             ImGui::TableNextColumn(); ImGui::TextColored(o.aiState ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : cDim, "%s", StateText(o).c_str());
             auto* tv = o.tgtVeh >= 0 ? w.veh(o.tgtVeh) : nullptr; auto* tc = o.tgtChar >= 0 ? w.obj(o.tgtChar) : nullptr;

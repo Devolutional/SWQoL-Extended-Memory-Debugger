@@ -6,7 +6,7 @@
 //! `transform_capture`, executes them and is the only place that touches the vehicle.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     cell::RefCell,
     collections::VecDeque,
     sync::{
@@ -22,7 +22,7 @@ use hudhook::imgui::{
 };
 
 use self::fields::{Field, Kind};
-use self::flight::{Conditions, Flight, Lift};
+use self::flight::{Afloat, Conditions, Flight, Lift};
 use self::game::{
     plural, Beam, Command, Detail, Frame, Joint, Link, Mat4, Radar, Rgb, Sweep, Undo, Value, View,
     VOXEL,
@@ -49,6 +49,7 @@ const ON: Defaults<bool> = Defaults::new(true, false);
 const OFF: Defaults<bool> = Defaults::new(false, false);
 
 static SHOW_STATS: AtomicBool = AtomicBool::new(false);
+static SHOW_AFLOAT: AtomicBool = AtomicBool::new(true);
 static SHOW_SELECTION: AtomicBool = AtomicBool::new(false);
 static SHOW_WIRES: AtomicBool = AtomicBool::new(false);
 static SHOW_ALL_WIRES: AtomicBool = AtomicBool::new(false);
@@ -116,6 +117,8 @@ struct State {
     view: Option<View>,
     status: Option<Status>,
     ticked: Option<Instant>,
+    /// Something else is on the screen than the vehicle, see [`game::covered`].
+    covered: bool,
     next_frame: Option<Instant>,
     next_detail: Option<Instant>,
     /// Component and time of the last edit as text.
@@ -132,6 +135,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     view: None,
     status: None,
     ticked: None,
+    covered: false,
     next_frame: None,
     next_detail: None,
     typed: None,
@@ -169,10 +173,12 @@ pub(super) unsafe fn record_move(component: usize, position: transform_capture::
 
 pub(super) unsafe fn on_editor_tick(editor: usize, native: &transform_capture::Native) {
     let vehicle = transform_capture::read::<usize>(editor, native.layout.vehicle);
+    let covered = game::covered(editor, native);
     let now = Instant::now();
     let commands = {
         let mut state = state();
         state.ticked = Some(now);
+        state.covered = covered;
         if state.vehicle != vehicle {
             // Another vehicle was loaded: addresses from the old one mean nothing now.
             state.vehicle = vehicle;
@@ -279,7 +285,10 @@ fn analyse(vehicle: usize, frame: Arc<Frame>) {
     let done = Done;
     std::thread::spawn(move || {
         let _done = done;
-        let flight = Arc::new(flight::analyse(&frame.flight));
+        let mut flight = flight::analyse(&frame.flight);
+        let balance = Balance::new(&frame, &flight);
+        flight.afloat = Some(flight.afloat(balance.dry + balance.fluids, balance.wet_center));
+        let flight = Arc::new(flight);
         let mut state = state();
         if state.vehicle == vehicle {
             state.flight = Some((frame, flight));
@@ -296,14 +305,25 @@ struct Balance {
 }
 
 impl Balance {
+    /// The main body and all that is joined to it. What stands apart becomes a vehicle of its own.
     fn new(frame: &Frame, flight: &Flight) -> Self {
-        let fluids = flight.fluids.iter().map(|f| f.mass).sum::<f64>();
-        let wet = frame.mass + fluids;
-        let wet_center = std::array::from_fn(|axis| {
-            let moment = flight.fluids.iter().map(|f| f.mass * f.position[axis] / VOXEL).sum::<f64>();
-            if wet > 0. { (frame.mass * frame.center_of_mass[axis] + moment) / wet } else { 0. }
+        Self::of(frame, flight, |body| flight.attached(body))
+    }
+
+    fn of(frame: &Frame, flight: &Flight, counts: impl Fn(usize) -> bool) -> Self {
+        let own = |body: &(usize, &(f64, [f64; 3]))| counts(body.0);
+        let dry = frame.masses.iter().enumerate().filter(own).map(|(_, (mass, _))| mass).sum::<f64>();
+        let within = || flight.fluids.iter().filter(|fluid| counts(fluid.body));
+        let fluids = within().map(|fluid| fluid.mass).sum::<f64>() + 0.;
+        let wet = dry + fluids;
+        let blocks: [f64; 3] = std::array::from_fn(|axis| {
+            frame.masses.iter().enumerate().filter(own).map(|(_, (mass, center))| mass * center[axis]).sum()
         });
-        Self { dry: frame.mass, dry_center: frame.center_of_mass, fluids, wet_center }
+        let wet_center = std::array::from_fn(|axis| {
+            let moment = within().map(|fluid| fluid.mass * fluid.position[axis] / VOXEL).sum::<f64>();
+            if wet > 0. { (blocks[axis] + moment) / wet } else { 0. }
+        });
+        Self { dry, dry_center: blocks.map(|v| if dry > 0. { v / dry } else { 0. }), fluids, wet_center }
     }
 }
 
@@ -312,6 +332,8 @@ struct BodyBalance {
     index: usize,
     balance: Balance,
     lift: Option<Lift>,
+    /// Joined to nothing.
+    apart: bool,
 }
 
 impl BodyBalance {
@@ -325,7 +347,7 @@ impl BodyBalance {
                 if wet > 0. { (dry * dry_center[axis] + moment) / wet } else { 0. }
             });
             let balance = Balance { dry, dry_center, fluids, wet_center };
-            Self { index, balance, lift: flight.lift_on(index, conditions) }
+            Self { index, balance, lift: flight.lift_on(index, conditions), apart: !flight.attached(index) }
         };
         frame.masses.iter().enumerate().map(body).collect()
     }
@@ -1110,7 +1132,7 @@ fn draw_markers(
     lift: Option<Lift>,
     radar_length: f32,
     water: Option<&Water>,
-    pipes: &[pipes::Run],
+    flight: Option<&Flight>,
     bodies: &[BodyBalance],
 ) {
     let labels = RefCell::default();
@@ -1162,7 +1184,7 @@ fn draw_markers(
             }
         }
     }
-    painter.pipes(frame, detail, pipes);
+    painter.pipes(frame, detail, flight.map_or(&[], |flight| &flight.pipes));
     if SHOW_JOINTS.load(Ordering::Relaxed) {
         for joint in frame.joints.iter().take(500) {
             painter.joint(joint);
@@ -1170,18 +1192,21 @@ fn draw_markers(
     }
 
     let (mass, lifts) = (SHOW_MASS.load(Ordering::Relaxed), SHOW_LIFT.load(Ordering::Relaxed));
+    // A body that nothing is joined to has the same lift as the vehicle, one arrow is enough.
+    let alone = flight.is_none_or(|flight| (1..frame.bodies).all(|body| !flight.attached(body)));
     for body in bodies.iter().take(100) {
-        painter.body(body, mass, lifts);
+        painter.body(body, true, lifts && !(alone && body.index == 0));
     }
     let matrix = &painter.matrix(0);
     if mass && frame.mass > 0. {
         let wet = balance.filter(|balance| balance.fluids > 0.05);
-        painter.cross(matrix, frame.center_of_mass);
+        let center = balance.map_or(frame.center_of_mass, |balance| balance.dry_center);
+        painter.cross(matrix, center);
         let name = if wet.is_some() { "Dry mass" } else { "Center of mass" };
-        painter.mark(matrix, frame.center_of_mass, ImColor32::WHITE, name, 0.);
+        painter.mark(matrix, center, ImColor32::WHITE, name, 0.);
         if let Some(wet) = wet {
             let color = ImColor32::from_rgb(110, 180, 255);
-            painter.segment(matrix, frame.center_of_mass, wet.wet_center, color, 1.5);
+            painter.segment(matrix, center, wet.wet_center, color, 1.5);
             painter.mark(matrix, wet.wet_center, color, "Wet mass", 0.);
         }
     }
@@ -1217,6 +1242,9 @@ pub struct EditorToolsTweak {
     radar_length: f32,
     sea: Sea,
     world: world::World,
+    /// Bodies with their own marks, and the vehicle they belong to.
+    bodies: BTreeSet<usize>,
+    bodies_of: usize,
 }
 
 /// The selected block as the text of its vehicle file.
@@ -1312,12 +1340,13 @@ impl Tweak for EditorToolsTweak {
 
         for (name, tooltip, key, defaults, flag) in [
             ("Numbers on Screen", "The numbers of this page in a corner of the editor, also while the menu is hidden.", "stats_on_screen", OFF, &SHOW_STATS),
+            ("Will It Float?", "A check in the top right corner of the editor: whether the vehicle floats, how it leans, how deep it sits and what the hull can still carry.\nWorked out from the closed hull and the weight with fluids, for calm water.", "will_it_float", ON, &SHOW_AFLOAT),
             ("Selection Box", "Outlines the selected component.", "selection_box", ON, &SHOW_SELECTION),
             ("Selected Wires", "Draws the wires of the selected component, through blocks.", "selected_wires", ON, &SHOW_WIRES),
             ("All Wires", "Draws every wire of the vehicle, through blocks.", "all_wires", OFF, &SHOW_ALL_WIRES),
             ("Center of Mass", "Marks the center of mass dry (blocks only) and wet (with the fluids in the tanks).", "mass_centers", ON, &SHOW_MASS),
             ("Center of Lift", "Marks where the air lifts the vehicle in level flight: hull, wings and fins.\nSpeed and direction are on the Flight page.", "center_of_lift", ON, &SHOW_LIFT),
-            ("Each Sub-Body", "Center of mass and lift, dry and wet weight of every sub-body on its own, also in the table on this page.\nIt shows what the two switches above show.", "body_centers", OFF, &SHOW_BODIES),
+            ("All Sub-Bodies", "Marks the center of mass of every sub-body with its dry and wet weight, and its lift while Center of Lift is on.\nFor single ones, use the boxes in the table on this page.", "body_centers", OFF, &SHOW_BODIES),
             ("Radar FOV", "Draws the field of view, pitch and sweep of every radar in the editor, out to its effective range.", "radar_fov", ON, &SHOW_RADARS),
             ("Ocean Line", "Draws the water surface next to the radar FOV in the editor, so that you can compare the radar's pitch with it.\nIt sits where the vehicle floats, or at a height you set on this page.", "ocean_line", ON, &SHOW_OCEAN),
             ("Radar FOV", "The field of view of every radar on spawned vehicles as plain lines, following the radar as it turns.\nHow far away: the slider on this page.", "radar_fov_world", ON, &SHOW_WORLD_RADARS),
@@ -1390,6 +1419,8 @@ impl Tweak for EditorToolsTweak {
             radar_length: 100.,
             sea: Sea { floats: true, clearance: 0., outline: None },
             world: world::World::default(),
+            bodies: BTreeSet::new(),
+            bodies_of: 0,
         })
     }
 
@@ -1408,7 +1439,7 @@ impl Tweak for EditorToolsTweak {
 
     fn layout(&self, page: Page) -> Option<&'static [&'static str]> {
         Some(match page {
-            Page::Vehicle => &["selection_box", "selected_wires", "all_wires", "pipes_fluid", "pipes_torque", "joints", "stats_on_screen", "# Text", "text", "text_wires", "text_pipes", "text_joints"],
+            Page::Vehicle => &["selection_box", "selected_wires", "all_wires", "pipes_fluid", "pipes_torque", "joints", "will_it_float", "stats_on_screen", "# Text", "text", "text_wires", "text_pipes", "text_joints"],
             Page::Flight => &["mass_centers", "center_of_lift", "body_centers", "text_marks"],
             Page::Radars => &["radar_fov", "ocean_line", "text_radar", "text_ocean"],
             Page::World => {
@@ -1462,6 +1493,9 @@ impl Tweak for EditorToolsTweak {
         if !self.enabled.load(Ordering::Acquire) {
             return Ok(());
         }
+        if covered() {
+            return Ok(());
+        }
         let Some(Active { frame, detail, view, flight }) = active() else {
             self.draw_world(ui);
             return Ok(());
@@ -1471,9 +1505,18 @@ impl Tweak for EditorToolsTweak {
             flight.as_ref().and_then(|flight| flight.lift(self.attitude.conditions(flight)));
         let radars = SHOW_RADARS.load(Ordering::Relaxed) && SHOW_OCEAN.load(Ordering::Relaxed) && !frame.radars.is_empty();
         let water = if radars { self.sea.water(&frame, flight.as_deref(), balance.as_ref()) } else { None };
+        // Another vehicle starts with none of them marked.
+        let vehicle = state().vehicle;
+        if self.bodies_of != vehicle {
+            self.bodies_of = vehicle;
+            self.bodies.clear();
+        }
+        let all = SHOW_BODIES.load(Ordering::Relaxed);
         let bodies = match &flight {
-            Some(flight) if SHOW_BODIES.load(Ordering::Relaxed) && frame.bodies > 1 => {
-                BodyBalance::all(&frame, flight, self.attitude.conditions(flight))
+            Some(flight) if frame.bodies > 1 && (all || !self.bodies.is_empty()) => {
+                let mut bodies = BodyBalance::all(&frame, flight, self.attitude.conditions(flight));
+                bodies.retain(|body| all || self.bodies.contains(&body.index));
+                bodies
             },
             _ => Vec::new(),
         };
@@ -1487,12 +1530,16 @@ impl Tweak for EditorToolsTweak {
                 lift,
                 self.radar_length,
                 water.as_ref(),
-                flight.as_ref().map_or(&[], |flight| &flight.pipes),
+                flight.as_deref(),
                 &bodies,
             );
         }
+        let mut below = ui.text_line_height_with_spacing() * 3.;
+        if let Some(afloat) = flight.as_ref().and_then(|flight| flight.afloat).filter(|_| SHOW_AFLOAT.load(Ordering::Relaxed)) {
+            below = float_check(ui, &afloat, below);
+        }
         if SHOW_STATS.load(Ordering::Relaxed) {
-            stats(ui, &frame, balance.as_ref(), lift);
+            stats(ui, &frame, balance.as_ref(), lift, below);
         }
         Ok(())
     }
@@ -1503,6 +1550,12 @@ struct Active {
     detail: Option<Arc<Detail>>,
     view: Option<View>,
     flight: Option<Arc<Flight>>,
+}
+
+/// The editor is open, but shows something else than the vehicle, so nothing may be drawn over it.
+pub fn covered() -> bool {
+    let state = state();
+    state.covered && state.ticked.is_some_and(|ticked| ticked.elapsed() <= STALE)
 }
 
 /// Whether a vehicle is open in the vehicle editor.
@@ -1546,7 +1599,61 @@ fn offset_text(lift: &Lift, balance: &Balance, forward: [f64; 3]) -> String {
 }
 
 /// In a corner of the editor, for those who want it there.
-fn stats(ui: &Ui, frame: &Frame, balance: Option<&Balance>, lift: Option<Lift>) {
+/// The numbers behind the check.
+fn float_rows(afloat: &Afloat) -> Vec<(&'static str, String)> {
+    let room = afloat.carries - afloat.weighs;
+    let mut rows = vec![
+        ("Weighs", format!("{:.0}", afloat.weighs)),
+        ("Hull carries", format!("{:.0}", afloat.carries)),
+        if room >= 0. { ("Can still take", format!("{room:.0}")) } else { ("Too heavy by", format!("{:.0}", -room)) },
+    ];
+    if let Some(line) = afloat.line {
+        rows.push(("Sits in the water", format!("{:.2} m deep", (line - afloat.low) * VOXEL)));
+        rows.push(("Hull under water", format!("{:.0} %", afloat.weighs / afloat.carries * 100.)));
+    }
+    rows
+}
+
+/// A tick or a cross with the reason, in the corner. Returns where the next box may start.
+fn float_check(ui: &Ui, afloat: &Afloat, top: f32) -> f32 {
+    let list = ui.get_background_draw_list();
+    let line = ui.text_line_height_with_spacing();
+    let good = afloat.line.is_some() && afloat.upright();
+    let slanted = good && (afloat.lean.abs() > 8. || afloat.trim.abs() > 8.);
+    let color = if !good { [0.98, 0.42, 0.42, 1.] } else if slanted { [0.98, 0.75, 0.3, 1.] } else { [0.45, 0.85, 0.55, 1.] };
+    let mut title = afloat.verdict();
+    title[..1].make_ascii_uppercase();
+    let rows = float_rows(afloat);
+    let left = rows.iter().map(|(name, _)| ui.calc_text_size(name)[0]).fold(0., f32::max) + line;
+    let right = rows.iter().map(|(_, value)| ui.calc_text_size(value)[0]).fold(0., f32::max);
+    #[allow(clippy::cast_precision_loss)]
+    let size = [(left + right + line).max(ui.calc_text_size(&title)[0] + line * 2.4), (rows.len() + 1) as f32 * line + line * 0.7];
+    let [x, y] = [ui.io().display_size[0] - size[0] - line, top];
+    list.add_rect([x, y], [x + size[0], y + size[1]], [0.05, 0.06, 0.08, 0.72]).filled(true).rounding(6.).build();
+    list.add_rect([x, y], [x + 4., y + size[1]], color).filled(true).rounding(2.).build();
+    let mark = |points: &[[f32; 2]]| {
+        for pair in points.windows(2) {
+            let at = |p: [f32; 2]| [x + line * (0.55 + p[0]), y + line * (0.35 + p[1])];
+            list.add_line(at(pair[0]), at(pair[1]), color).thickness(line * 0.13).build();
+        }
+    };
+    if good {
+        mark(&[[0., 0.42], [0.3, 0.72], [0.85, 0.08]]);
+    } else {
+        mark(&[[0.05, 0.1], [0.75, 0.75]]);
+        mark(&[[0.75, 0.1], [0.05, 0.75]]);
+    }
+    list.add_text([x + line * 1.7, y + line * 0.3], color, title);
+    let mut at = y + line * 1.4;
+    for (name, value) in rows {
+        list.add_text([x + line * 0.55, at], [0.62, 0.66, 0.71, 1.], name);
+        list.add_text([x + line * 0.55 + left, at], [0.92, 0.94, 0.96, 1.], value);
+        at += line;
+    }
+    y + size[1] + line * 0.5
+}
+
+fn stats(ui: &Ui, frame: &Frame, balance: Option<&Balance>, lift: Option<Lift>, top: f32) {
     let list = ui.get_background_draw_list();
     let rows = rows(frame, balance, lift);
     let line = ui.text_line_height_with_spacing();
@@ -1554,7 +1661,7 @@ fn stats(ui: &Ui, frame: &Frame, balance: Option<&Balance>, lift: Option<Lift>) 
     let right = rows.iter().map(|(_, value)| ui.calc_text_size(value)[0]).fold(0., f32::max);
     #[allow(clippy::cast_precision_loss)]
     let size = [left + right + line, rows.len() as f32 * line + line * 0.6];
-    let from = [ui.io().display_size[0] - size[0] - line, line * 3.];
+    let from = [ui.io().display_size[0] - size[0] - line, top];
     list.add_rect(from, [from[0] + size[0], from[1] + size[1]], [0.05, 0.06, 0.08, 0.65]).filled(true).rounding(6.).build();
     let mut y = from[1] + line * 0.3;
     for (name, value) in rows {
@@ -1564,22 +1671,34 @@ fn stats(ui: &Ui, frame: &Frame, balance: Option<&Balance>, lift: Option<Lift>) 
     }
 }
 
-fn body_table(ui: &Ui, bodies: &[BodyBalance]) {
+/// `shown`: the bodies whose marks are switched on.
+fn body_table(ui: &Ui, bodies: &[BodyBalance], shown: &mut BTreeSet<usize>) {
     let close = |at: [f64; 3]| point_text(at).replace(", ", " ");
     let mass = |mass: f64| if mass < 1000. { format!("{mass:.1}") } else { format!("{mass:.0}") };
     let flags = TableFlags::BORDERS_INNER_H | TableFlags::SIZING_FIXED_FIT | TableFlags::SCROLL_X;
     #[allow(clippy::cast_precision_loss)]
-    let height = ui.text_line_height_with_spacing() * (bodies.len().min(12) as f32 + 2.4);
-    let Some(_table) = ui.begin_table_with_sizing("bodies", 7, flags, [0., height], 0.) else { return };
-    for name in ["Body", "Dry", "Wet", "Dry center", "Wet center", "Lift center", "Lift, N"] {
+    let height = ui.frame_height_with_spacing() * (bodies.len().min(10) as f32 + 2.);
+    let Some(_table) = ui.begin_table_with_sizing("bodies", 8, flags, [0., height], 0.) else { return };
+    for name in ["Show", "Body", "Dry", "Wet", "Dry center", "Wet center", "Lift center", "Lift, N"] {
         ui.table_setup_column(name);
     }
     ui.table_headers_row();
     for body in bodies {
         let balance = &body.balance;
         let lift = body.lift.as_ref();
+        ui.table_next_column();
+        let all = SHOW_BODIES.load(Ordering::Relaxed);
+        let mut on = all || shown.contains(&body.index);
+        ui.disabled(all, || {
+            if ui.checkbox(format!("##body{}", body.index), &mut on) {
+                if on { shown.insert(body.index) } else { shown.remove(&body.index) };
+            }
+        });
+        if ui.is_item_hovered() {
+            ui.tooltip_text("Marks the center of mass of this body, and its lift while Center of Lift is on.");
+        }
         for text in [
-            body.name(),
+            if body.apart { format!("{}, not joined", body.name()) } else { body.name() },
             mass(balance.dry),
             mass(balance.dry + balance.fluids),
             close(balance.dry_center),
@@ -1621,12 +1740,15 @@ fn rows(frame: &Frame, balance: Option<&Balance>, lift: Option<Lift>) -> Vec<(&'
             ),
         ),
         ("Size", format!("{x} x {y} x {z}  ({:.2} x {:.2} x {:.2} m)", metres[0], metres[1], metres[2])),
-        ("Mass, dry", format!("{:.1}", frame.mass)),
+        ("Mass, dry", match balance.map_or(0., |balance| frame.mass - balance.dry) {
+            apart if apart > 0.05 => format!("{:.1}, and {apart:.1} not joined to it", frame.mass - apart),
+            _ => format!("{:.1}", frame.mass),
+        }),
     ];
     if let Some(balance) = balance {
         rows.push(("Mass, wet", format!("{:.1}  ({:.1} fluids)", balance.dry + balance.fluids, balance.fluids)));
     }
-    rows.push(("Center of mass, dry", point_text(frame.center_of_mass)));
+    rows.push(("Center of mass, dry", point_text(balance.map_or(frame.center_of_mass, |balance| balance.dry_center))));
     if let Some(balance) = balance {
         rows.push(("Center of mass, wet", point_text(balance.wet_center)));
     }
@@ -1841,12 +1963,16 @@ impl EditorToolsTweak {
             },
             None => ui.text_disabled("Too little lift to place its center"),
         }
-        if SHOW_BODIES.load(Ordering::Relaxed) {
-            if frame.bodies > 1 {
-                body_table(ui, &BodyBalance::all(frame, flight, conditions));
-            } else {
-                ui.text_disabled("This vehicle has no sub-bodies");
+        if frame.bodies > 1 {
+            ui.spacing();
+            ui.text("Sub-bodies");
+            let bodies = BodyBalance::all(frame, flight, conditions);
+            body_table(ui, &bodies, &mut self.bodies);
+            if bodies.iter().any(|body| body.apart) {
+                ui.text_wrapped("Not joined: nothing connects it to the main body, so it spawns as a vehicle of its own. The numbers above leave it out.");
             }
+        } else if SHOW_BODIES.load(Ordering::Relaxed) {
+            ui.text_disabled("This vehicle has no sub-bodies");
         }
         let faces = flight.hulls.iter().map(|hull| hull.faces).sum::<usize>();
         let wings = flight.hulls.iter().map(|hull| hull.wings.len()).sum::<usize>();

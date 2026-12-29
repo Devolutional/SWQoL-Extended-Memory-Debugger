@@ -8,7 +8,7 @@
 #include <thread>
 
 static const wchar_t* const kOverlayDll = L"SWOverlay.dll";
-enum { kOverlayBuild = 24 };  // the DLL that belongs to this program, see overlay/src/link.rs
+enum { kOverlayBuild = 27 };  // the DLL that belongs to this program, see overlay/src/link.rs
 
 inline std::wstring OverlayPath() {
     wchar_t p[32768]; DWORD n = GetModuleFileNameW(nullptr, p, 32768);

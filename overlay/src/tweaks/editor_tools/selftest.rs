@@ -135,8 +135,10 @@ unsafe fn tick() {
         },
         _ => {
             camera(editor, vehicle, native);
-            // `selftest_mode.txt` picks what the window shows: the editor, or the spawned vehicle.
-            if std::fs::read_to_string("selftest_mode.txt").unwrap_or_default().trim() != "world" {
+            // `selftest_mode.txt` picks what the window shows: the editor, its microcontroller editor, or the spawned vehicle.
+            let shown = std::fs::read_to_string("selftest_mode.txt").unwrap_or_default();
+            *((editor + native.layout.mode) as *mut i32) = if shown.trim() == "microcontroller" { 9 } else { 0 };
+            if shown.trim() != "world" {
                 super::on_editor_tick(editor, native);
             }
         },

@@ -5,7 +5,7 @@
 There are two sides, each with its own listeners, requests, values and replies:
 
 * **Server (addon)**: `server.httpGet(8080, "/data?players="..n)` in an addon's `script.lua`
-* **Client (microcontroller)**: `async.httpGet(8081, "/data?speed="..s)` in a microcontroller's Lua block
+* **Client (microcontroller)**: `async.httpGet(8081, "/data?speed="..s)` in a microcontroller's Lua block. Boards that run in the [MC creator](7-Microcontrollers.md#http-requests) send here too, without the game
 
 Ports written as plain numbers are suggested: from the addons in your `%APPDATA%\Stormworks\data\missions` folder on the Server side, from the loaded vehicles on the Client side. If a port is on the wrong side, the tab says so, and **Move to** puts it on the other one.
 

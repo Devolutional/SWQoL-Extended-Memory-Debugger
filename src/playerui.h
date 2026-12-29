@@ -87,7 +87,7 @@ static void TabPlayer() {
                 if (o) {
                     auto* v = o->seatVehId >= 0 ? w.veh(o->seatVehId) : nullptr;
                     row("Sitting in"); if (v) { if (Link(v->title(), 2)) Goto(*v); ImGui::SameLine(); ImGui::TextColored(cDim, "%s", SeatName(o->seatType)); } else ImGui::TextColored(cDim, "on foot");
-                    text("Position", Fmt("%.1f, %.1f, %.1f", o->pos.x, o->pos.y, o->pos.z)); text("Facing", Fmt("%.0f°", o->yaw));
+                    text("Position", Fmt("%.1f, %.1f, %.1f", o->pos.x, o->pos.y, o->pos.z)); text("Facing", Fmt("%.0f\xC2\xB0, looking %.0f\xC2\xB0 %s", o->yaw, fabsf(o->pitch), o->pitch < 0 ? "down" : "up"));
                     auto* ac = o->aimChar >= 0 ? w.obj(o->aimChar) : nullptr; auto* av = o->aimVeh >= 0 ? w.veh(o->aimVeh) : nullptr;
                     text("Weapon points at", av ? av->title() : ac ? ac->title() : "nothing");
                     text("Character ID", std::to_string(o->id), "server.getPlayerCharacterID");

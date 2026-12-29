@@ -17,7 +17,8 @@ struct PipeRun {
     int sure = 0;                                                               // how certain the fluid is, 0..6
     int through = -1;                                                           // known from this run on
     // from the running game
-    bool live = false; float rps = 0; FluidBox box; std::vector<std::pair<int, float>> push;   // block and how much it pushes (torque) or lets in (litres per tick)
+    bool live = false; float rps = 0; FluidBox box; float low = 0, high = 0;   // atm, on the two sides of its pumps
+     std::vector<std::pair<int, float>> push;   // block and how much it pushes (torque) or lets in (litres per tick)
 };
 struct PipeMap { std::vector<PipeRun> runs; std::vector<int> ofComp[2]; };           // ofComp: run of a pipe block, by fluid and torque. -1: none, -2: a block between runs
 
@@ -57,6 +58,12 @@ public:
         }
         std::function<int(int)> root = [&](int a) { while (up[a] != a) a = up[a] = up[up[a]]; return a; };
         for (auto& o : opens) { const V3i e = SideDir(o.side); auto f = at.find(key(o.body, {o.cell.x + e.x, o.cell.y + e.y, o.cell.z + e.z}, o.side ^ 1)); if (f == at.end()) continue; const int q = opens[f->second].id; if (!ports[q].trans || !ports[o.id].trans || ports[q].trans == ports[o.id].trans) up[root(o.id)] = root(q); }
+        // Pumps only push along what is in the pipes: both sides are one run, drawn through the pump.
+        struct Across { int port; V3 a, b; }; std::vector<Across> across;
+        for (int i = 0; i < (int)v.comps.size(); ++i) if (sh[i] && pump(*sh[i])) for (size_t a = 0; a < portsOf[i].size(); ++a) for (size_t b = a + 1; b < portsOf[i].size(); ++b) {
+            auto &x = ports[portsOf[i][a]], &y = ports[portsOf[i][b]]; if (x.trans != 2 || y.trans != 2 || x.slot < 0 || y.slot < 0 || !Through(v.slots[x.slot].label, v.slots[y.slot].label)) continue;
+            up[root(portsOf[i][a])] = root(portsOf[i][b]); auto at3 = [&](int s) { auto& p = v.slots[s].pos; return V3{(float)p.x, (float)p.y, (float)p.z}; }; across.push_back({portsOf[i][a], at3(x.slot), at3(y.slot)});
+        }
         // Pipes with both a shaft and a fluid on them are two runs in the same place.
         std::vector<int> kinds(ports.size()); for (int p = 0; p < (int)ports.size(); ++p) kinds[root(p)] |= ports[p].trans;
         std::map<std::pair<int, bool>, int> runOf;
@@ -70,7 +77,8 @@ public:
         for (int i = 0; i < (int)v.comps.size(); ++i) {   // a pipe through several cells, such as a long one, still draws in one piece
             auto& c = v.comps[i]; for (int t = 0; t < 2; ++t) { const int n = m.ofComp[t][i]; if (n < 0 || sh[i]->cells.size() < 2) continue; std::vector<V3> mid; for (auto& s : sh[i]->sides) if (s.trans == 1) { const V3i q = c.world(MirrorBy(mir[i], s.at)); mid.push_back({(float)q.x, (float)q.y, (float)q.z}); } for (size_t k = 1; k < mid.size(); ++k) m.runs[n].lines.push_back({mid[k - 1], mid[k]}); }
         }
-        // ---- what passes from one run to the next: through valves, pumps, gearboxes and across joints
+        for (auto& c : across) if (c.a.x != c.b.x || c.a.y != c.b.y || c.a.z != c.b.z) m.runs[runAt(c.port, false)].lines.push_back({c.a, c.b});
+        // ---- what passes from one run to the next: through valves, gearboxes and across joints
         auto link = [&](int a, int b, int comp) { if (a == b) return; for (auto& q : m.runs[a].next) if (q.first == b) return; m.runs[a].next.push_back({b, comp}); m.runs[b].next.push_back({a, comp}); };
         for (int i = 0; i < (int)v.comps.size(); ++i) for (size_t a = 0; a < portsOf[i].size(); ++a) for (size_t b = a + 1; b < portsOf[i].size(); ++b) {
             auto &x = ports[portsOf[i][a]], &y = ports[portsOf[i][b]]; if (x.trans != y.trans || x.slot < 0 || y.slot < 0) continue;
@@ -107,13 +115,21 @@ public:
     static void live(PipeMap& m, const Vehicle& v, const Nets& n) {
         std::unordered_map<int, int> fl, tq; for (int i = 0; i < (int)n.fluid.size(); ++i) for (auto& p : n.fluid[i].ports) if (p.ix >= 0) fl[p.ix] = i; for (int i = 0; i < (int)n.torque.size(); ++i) for (auto& p : n.torque[i].ports) if (p.ix >= 0) tq[p.ix] = i;
         for (auto& r : m.runs) {
-            r.live = false; r.push.clear(); auto& of = r.torque ? tq : fl; int net = -1; for (auto& e : r.ends) { auto f = of.find(e.slot); if (f != of.end()) { net = f->second; break; } } if (net < 0) continue; r.live = true;
+            r.live = false; r.push.clear(); auto& of = r.torque ? tq : fl; std::vector<int> nets; for (auto& e : r.ends) { auto f = of.find(e.slot); if (f != of.end() && std::find(nets.begin(), nets.end(), f->second) == nets.end()) nets.push_back(f->second); } if (nets.empty()) continue; const int net = nets[0]; r.live = true;
             if (r.torque) { auto& t = n.torque[net]; r.rps = t.rps; for (auto& p : t.ports) if (p.ix >= 0 && fabsf(p.b) > 1e-4f) r.push.push_back({v.slots[p.ix].comp, p.b}); }
-            else { auto& f = n.fluid[net]; r.box = f.box; for (auto& p : f.ports) if (p.ix >= 0 && fabsf(p.a) > 1e-3f) r.push.push_back({v.slots[p.ix].comp, p.a}); if (f.box.total > .05f) { int b = 0; for (int i = 1; i < 13; ++i) if (f.box.amount[i] > f.box.amount[b]) b = i; r.fluid = b; } }
+            else {   // the game keeps the pipes on each side of a pump apart, with a pressure of their own
+                for (size_t k = 0; k < nets.size(); ++k) {
+                    auto& f = n.fluid[nets[k]]; const float p = f.box.pressure(); if (!k) { r.box = f.box; r.low = r.high = p; } else { const float t = r.box.total + f.box.total; r.box.temp = t > 0 ? (r.box.temp * r.box.total + f.box.temp * f.box.total) / t : r.box.temp; r.box.total = t; r.box.cap += f.box.cap; for (int i = 0; i < 13; ++i) r.box.amount[i] += f.box.amount[i]; r.low = std::min(r.low, p); r.high = std::max(r.high, p); }
+                    for (auto& q : f.ports) if (q.ix >= 0 && fabsf(q.a) > 1e-3f) r.push.push_back({v.slots[q.ix].comp, q.a});
+                }
+                if (r.box.total > .05f) { int b = 0; for (int i = 1; i < 13; ++i) if (r.box.amount[i] > r.box.amount[b]) b = i; r.fluid = b; }
+            }
             std::sort(r.push.begin(), r.push.end(), [](auto& a, auto& b) { return fabsf(a.second) > fabsf(b.second); });
         }
     }
 
+    // Everything that pumps from its inlet to its outlet, whatever drives it.
+    static bool pump(const BlockShape& s) { auto f = s.attr.find("water_component_type"); const int w = f == s.attr.end() ? 0 : atoi(f->second.c_str()); return s.type == 25 || (s.type == 24 && (w == 14 || w == 22)) || s.name.find("Pump") != std::string::npos; }
     // Tanks, gas bottles and fluid spawners: the blocks with a fluid of their own.
     static bool holds(const BlockShape& s) { auto f = s.attr.find("water_component_type"); const int w = f == s.attr.end() ? 0 : atoi(f->second.c_str()); return s.type == 24 && (w == 7 || w == 8 || w == 20); }
 

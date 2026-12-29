@@ -19,7 +19,7 @@ enum : u32 {
     O_TGTVEH = 0x3C8, O_TGTCHAR = 0x3CC, O_TEAM = 0x3D0, O_HOSTILE = 0x3D4, O_AISTATE = 0x3D8, O_AIPHASE = 0x3DC, O_HP = 0x3F4, O_LIFE = 0x418, LIFE_FULL = 36000, O_NAME = 0x4C8, O_CREATURE = 0x580, O_SCALE = 0x584, O_SIZE = 0x588
 };
 // an active character: what a hand weapon is pointed at, and the seat it uses
-enum : u32 { A_AIMCHAR = 0x804, A_AIMVEH = 0x808, A_SEAT = 0x2100, SEAT_TYPE = 0x161C };
+enum : u32 { A_AIMCHAR = 0x804, A_AIMVEH = 0x808, A_SEAT = 0x2100, A_LOOK = 0x23F0 /* yaw, pitch */, SEAT_TYPE = 0x161C };
 // c_application_data and a player in it
 // On somebody else's server the game only fills the lists of the client: its own list of players, the vehicles near you and the marks on the map.
 enum : u32 { D_PLAYERS_CLIENT = 0x458, D_PEER = 0x5B8, O_PEER = 0x42C, S_MARKS = 0x6030, M_LOADED = 0, M_POS = 8, M_ID = 0x5C, M_AUTHOR = 0xE0, M_NAME = 0xF0, M_ORIGIN = 0x100, M_EDITABLE = 0x101, LE_GROUP = 0x40, LE_NAME = 0x68 };
@@ -83,6 +83,7 @@ struct WObj {
     u64 body = 0, seat = 0, seatVeh = 0; int seatType = 0, seatVehId = -1;
     int items[11] = {}, item = 0;
     int peer = -1;                                                             // player using this character
+    float ax[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, look[3] = {0, 0, 1}, pitch = 0;   // right, up and front of the body in the world, where the eyes point, and how high
     bool person() const { return type == 1; }
     bool alive() const { return hp > 0; }
     std::string title() const {
@@ -444,6 +445,8 @@ private:
         u8 b[WL::O_SIZE];
         if (!P->read(a, b, sizeof b)) return o;
         o.addr = a; o.id = get<u32>(b, WL::O_ID); o.type = get<int>(b, WL::O_TYPE); o.pos = at(b + WL::O_XFORM); o.yaw = yawOf(b + WL::O_XFORM);
+        for (int i = 0; i < 3; ++i) for (int k = 0; k < 3; ++k) { const float q = (float)get<double>(b, WL::O_XFORM + i * 32 + k * 8); if (fabsf(q) <= 1.01f) o.ax[i][k] = q; }
+        memcpy(o.look, o.ax[2], 12);
         // While loaded it has a holder with four places, one per kind of body. The character comes first.
         u64 hold = get<u64>(b, WL::O_BODIES), body[4] = {}, act = 0;
         if (Proc::isPtr(hold) && P->read(hold, body, sizeof body)) { for (u64 q : body) o.active |= Proc::isPtr(q); act = body[0]; }
@@ -457,6 +460,12 @@ private:
         for (int i = 0; i < 11; ++i) o.items[i] = get<int>(b, WL::O_ITEMS + i * 0x1C);
         if (get<u64>(b, WL::O_NAME)) o.name = B->text(a + WL::O_NAME, 200);
         if (Proc::isPtr(act)) {
+            // The body itself only turns along with a seat. On foot the facing is in the look angles alone.
+            float q[2]; if (P->read(act + WL::A_LOOK, q, 8) && fabsf(q[0]) < 100 && fabsf(q[1]) < 100) {
+                const float s = sinf(q[0]), c = cosf(q[0]), u = sinf(q[1]), v = cosf(q[1]), t[4][3] = {{c, 0, -s}, {0, 1, 0}, {s, 0, c}, {s * v, -u, c * v}}; float r[4][3];
+                for (int i = 0; i < 4; ++i) for (int k = 0; k < 3; ++k) r[i][k] = t[i][0] * o.ax[0][k] + t[i][1] * o.ax[1][k] + t[i][2] * o.ax[2][k];
+                memcpy(o.ax, r, 36); memcpy(o.look, r[3], 12); o.yaw = atan2f(r[2][0], r[2][2]) * 57.29578f; if (o.yaw < 0) o.yaw += 360; o.pitch = asinf(std::max(-1.f, std::min(1.f, o.look[1]))) * 57.29578f;
+            }
             o.body = act; int aim[2]; if (P->read(act + WL::A_AIMCHAR, aim, 8)) { o.aimChar = aim[0]; o.aimVeh = aim[1]; }
             u64 seat = P->ptr(act + WL::A_SEAT);
             if (Proc::isPtr(seat) && B->cls(seat).compare(0, 26, "c_scene_vehicle_component_") == 0) {

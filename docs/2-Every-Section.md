@@ -3,7 +3,7 @@
 [Back to the overview](../README.md) | Previous: [Getting started](1-Getting-Started.md) | Next: [Changing things](3-Changing-Things.md)
 
 * **[Part A: Memory Live Editor](#part-a-memory-live-editor)**, the window next to the game
-  * [Vehicle](#vehicle): Overview, Blocks, Logic nodes, Microcontrollers, Fluids, Electric, Torque, Block map, Problems
+  * [Vehicle](#vehicle): Vehicle editor, MC creator
   * [World](#world): World map, Player, NPCs, Radios, Game data
   * [Code](#code): Classes, Calls, Memory
   * [Files](#files): Files, Component mods
@@ -18,31 +18,75 @@
 
 # Part A: Memory Live Editor
 
-"Can change" needs **Allow editing** ticked on that page. It is off every time you start the program.
+"Can change" needs **Allow editing** ticked there. It is off every time you start the program.
 
 Rest the mouse on any button, box or field to see what it does. The **?** next to a page's name explains the page. A click on any number lets you type, decimals included.
 
 ## Vehicle
 
-These pages show the vehicle picked at the top of the window.
+### Vehicle editor
 
-### Overview
+Everything about one vehicle on one page.
 
-Every vehicle in the world, sorted into groups: yours, other players, NPC, base and map, addons and missions, other.
+![The vehicle editor](images/vehicle-editor.png)
+
+| Part | What is there |
+|---|---|
+| Top | **Overview**: every vehicle in the world, and what the chosen one is made of |
+| Middle | **The vehicle in 3D**, with switches for what is drawn on it |
+| Right | **Tabs**: Logic, Microcontrollers, Fluids, Electric, Torque, Problems, Blocks |
+| Bottom right | **Properties** of the block you selected |
+
+Drag the lines between the parts to resize them. The buttons at the top right hide or show a part, and `<<` next to the tabs gives them the whole width.
+
+#### Overview
+
+The vehicles are sorted into groups: yours, other players, NPC, base and map, addons and missions, other.
 
 * Vehicle ID (the same `vehicle_id` addon scripts use), blocks, mass, bodies, wires and microcontrollers
-* Position, speed and rotation of each body
-* What the vehicle is made of, and who is on board
-* **Radar**: which radars have the vehicle on their composite right now, on which ID, and with what distance, azimuth, elevation and age. Below that, the targets of the vehicle's own radars
+* Position and speed of each body, what the vehicle is made of, and who is on board
+* **Radar**: which radars have the vehicle on their composite right now, on which ID, and with what distance, azimuth, elevation and age. Below that, the targets of the vehicle's own radars. Click one to see it in the 3D world
 * **Save as file...** writes any vehicle in the world into a vehicle file, also one you never saved. See [Saving a vehicle from the world](3-Changing-Things.md#saving-a-vehicle-from-the-world)
-* **3D view**, **Pipes and shafts**, **Edit blocks** and **Show on map** go straight to that vehicle on the other pages
 * Right-click a vehicle in the list for *Mark as mine*, *Show on map*, *Save as vehicle file*, *Copy ID* and *Show in memory*
 
-### Blocks
+#### The 3D view
 
-A searchable list of every block: name, custom name, engine class, definition, body, position, mass and memory address. *Hide plain blocks* leaves only the working parts. Click a block to open it in the Inspector.
+The game's own block models and paint. Drag to turn, right-drag to move, wheel to zoom, click to select. Top, side and front view are in the first list, and *Cut* looks inside.
 
-### Logic nodes
+| Switch | What it draws |
+|---|---|
+| Real shapes | The game's models. Off: one cube for each voxel |
+| Paint | The colors of the vehicle |
+| Wires | Every logic wire |
+| Pipes | Every pipe run and shaft, see below |
+| Flight | The forces on the vehicle, see below |
+| Radar FOV | The field of view of every radar, where it points now, and its targets. Click a target to follow it in the 3D world. *Length* and *only radars that are on* are next to it |
+| Float check | Whether it floats, in the corner, see below |
+
+**Float check** says if the vehicle floats, how far it leans and to which side, what it weighs with its fluids, what the closed hull can carry, how much more it can take, and how deep it sits. It is worked out for calm water. Bodies that are joined by pivots or hinges count together. It is in the block editor and in the game's own editor too.
+
+![Float check](images/float-check.png)
+
+**Pipes** draws every pipe run and shaft through the blocks, in the block editor too:
+
+* Fluids have the color of what is in them, with the pressure. In a file it goes by the tanks and by what engines, manifolds and valves expect there.
+* Pumps are part of the run: the pipes on both sides count as one, with the lowest and highest pressure.
+* Shafts show their RPS and what drives them. The ringed block is the engine, motor or tank.
+* Point at a run for everything on it, or click it. That leaves only this run bright, draws the logic wires of its valves, pumps, clutches and engines, and lists what each input gets right now.
+
+![Pipes and shafts with their logic](images/pipes.png)
+
+**Flight** draws the forces: lift and drag on each hull face, wings, rotors, propellers, jets and rockets. It marks the centers of mass, lift and thrust, and tells you if the air holds the nose steady or turns it away. Use it live, or for a speed and angle you set.
+
+**Sub-bodies** lists the main body and everything a pivot, hinge or track carries: dry and wet weight, center of mass and center of lift. Tick a body to mark its centers in the picture, or **All sub-bodies** for every one. All are off at first. Wet counts the fluids that are in it right now.
+
+![Weight and centers of each sub-body](images/sub-bodies.png)
+
+**Edit blocks** opens the vehicle in the block editor: add, remove, move, turn and paint blocks, and change each block's properties, XML, internal state and wires. See [Building in the block editor](3-Changing-Things.md#building-in-the-block-editor).
+
+![Block editor](images/block-editor.png)
+
+#### Logic
 
 Every logic input and output with its live value and what it is wired to. Filter by type, or show only wired or active ones.
 
@@ -50,72 +94,60 @@ Every logic input and output with its live value and what it is wired to. Filter
 * **State** opens what the block remembers between ticks.
 * Right-click a node to plot it on the **Watch** page.
 
-### Microcontrollers
+#### Microcontrollers
 
-Every element inside each microcontroller, with settings, inputs and outputs.
+Every element inside each microcontroller, with settings, inputs and outputs, live out of the game.
 
 * **Lua script**: the loaded script with syntax colors and its length. Copy it or save it as a file.
 * **Can change:** inputs, outputs, each composite channel, properties, constants and internal state. Your saved vehicle is not touched.
 
-### Fluids
+#### Fluids
 
 Every pipe run with contents, pressure, temperature and flow at each port, plus tanks, custom tanks and rooms. Also lists fluid ports that lead nowhere.
 
 * **Can change:** litres of each fluid and the temperature. Fill or empty with one click.
 
-### Electric
+#### Electric
 
 Every circuit with charge, drain, time until empty, its batteries, sources and consumers.
 
 * **Can change:** the charge of one battery or of the whole circuit.
 
-### Torque
+#### Torque
 
 Every shaft with RPS and inertia, what drives it, what slows it, and how far each clutch is engaged. Modular engines are listed with the push they give, best push at this RPS, loss, temperature and advice on fuel and air.
 
 * **Can change:** the speed of a shaft or a modular engine.
 
-![Torque page with a modular engine](images/torque-engine.png)
-
-### Block map
-
-The vehicle in **3D** with the game's own block models and paint. Drag to turn, right-drag to move, wheel to zoom, click to select.
-
-* **Cut** looks inside. **Wires** shows the logic wires. Top, side and front view are there too.
-* **Flight** draws the forces on the vehicle: lift and drag on each hull face, wings, rotors, propellers, jets and rockets. It marks the centers of mass, lift and thrust, and tells you if the air holds the nose steady or turns it away. Use it live, or for a speed and angle you set.
-
-  * **Each sub-body** shows the main body and everything a pivot, hinge or track carries on its own: dry and wet weight, center of mass and center of lift. Wet counts the fluids that are in it right now.
-
-![Weight and centers of each sub-body](images/sub-bodies.png)
-
-* **Pipes** draws every pipe run and shaft through the blocks, in the block editor too:
-  * Fluids have the color of what is in them, with the pressure. In a file it goes by the tanks and by what engines, manifolds and valves expect there.
-  * Shafts show their RPS and what drives them. The ringed block is the engine, motor or tank.
-  * Point at a run for everything on it, or click it. That leaves only this run bright, draws the logic wires of its valves, pumps, clutches and engines, and lists what each input gets right now.
-
-![Pipes and shafts with their logic](images/pipes.png)
-
-* **Edit blocks** opens the vehicle in the block editor: add, remove, move, turn and paint blocks, and change each block's properties, XML, internal state and wires. See [Building in the block map](3-Changing-Things.md#building-in-the-block-map).
-
-![Block map in 3D](images/block-map.png)
-![Block editor](images/block-editor.png)
-![Block map with Flight on](images/flight.png)
-
-### Problems
+#### Problems
 
 Checks the vehicle every 2 seconds for NaN or infinite values, overlapping blocks, wires between mismatched nodes, scripts close to 8192 characters and unconnected inputs.
+
+#### Blocks
+
+A searchable list of every block: name, custom name, engine class, definition, body, position, mass and memory address. *Hide plain blocks* leaves only the working parts. Click a block to select it.
+
+### MC creator
+
+Builds microcontrollers and runs them without the game: place and wire elements, write Lua, set the inputs, step tick by tick, and touch the monitor with the mouse. A click on a Lua script opens the code editor, with suggestions, parameter help and marked mistakes. Projects split a script into files and classes. It has [a page of its own](7-Microcontrollers.md).
+
+![The microcontroller creator](images/mc-creator.png)
 
 ## World
 
 ### World map
 
-In **3D**: the land and buildings of the loaded seed, the sea, and every loaded vehicle and person at its real size, moving live. Vehicles are built from their real blocks. People and animals are simple figures.
+In **3D**: the land and buildings of the loaded seed, the sea, and every loaded vehicle and person at its real size, moving live. Vehicles are built from their real blocks. People and animals are simple figures that face the way they look, and a line shows where the eyes of the selected one point.
 
 Drag to turn, right-drag to move, Shift + right-drag for up and down, wheel to zoom, double-click to go there. *Layers* sets how far the land is drawn and whether buildings show. **Map** is the flat map.
 
 ![The world in 3D](images/world-3d.png)
 
 Both show vehicles, players, NPCs, animals, objects, fires, zones, volcanoes, oil, storms and shells in flight with where they will land. The flat map can also show wind, rain, fog or temperature.
+
+* **Radar targets**: in 3D, a box where a radar says its target is, with ID, distance, azimuth and elevation, the path it took in the last minute (orange), and where it will be in 3 seconds (blue). The list on the right has them under *Radar targets*. Choose one for all its data, and tick **Follow** to stay with it. It also shows the fields of view of the radars.
+
+![Radar targets in the 3D world](images/radar-targets.png)
 
 * **Layers** switches each kind on and off.
 * Click anything for its data. Right-click for a marker, distances and coordinates.
@@ -198,9 +230,9 @@ Works without the game running, too.
 
 Every vehicle, microcontroller and addon on this PC: your own, the workshop ones you are subscribed to, and those that come with the game. *Open a file...* or dropping one on the window opens any other.
 
-* **Vehicles** open in the block editor. The summary lists blocks, mass, cost, microcontrollers, and the mods it needs.
-* **Microcontrollers**: change names, properties, constants and Lua scripts.
-* **Addons**: edit `script.lua` with syntax colors, look through locations and what spawns there.
+* **Vehicles** open in the vehicle editor. The summary lists blocks, mass, cost, microcontrollers, and the mods it needs.
+* **Microcontrollers** open in the MC creator.
+* **Addons**: edit `script.lua` in the same editor as the scripts of microcontrollers, with suggestions for `server`, and look through locations and what spawns there.
 * **Steam names** asks Steam for the titles of your workshop items. Only the item numbers are sent.
 
 ### Component mods
@@ -243,7 +275,7 @@ Press `~` in the game. Pages on the left, the chosen page on the right.
 
 ## Vehicle editor
 
-These pages need a vehicle open at a workbench. **Undo** at the top goes back up to 64 steps for changes made in this menu.
+These pages need a vehicle open at a workbench. Nothing is drawn while the vehicle is out of sight: in the microcontroller editor, and in the views to load, save or share. **Undo** at the top goes back up to 64 steps for changes made in this menu.
 
 ### Vehicle
 
@@ -251,6 +283,7 @@ Parts, voxels, bodies, wires, size, dry and wet mass, and the centers of mass an
 
 | Switch | What it draws |
 |---|---|
+| Will It Float? | A check in the top right corner: whether the vehicle floats, how it leans, how deep it sits and what the hull can still carry. On at first |
 | Selection Box | A box around the selected part |
 | Selected Wires | The wires of the selected part, through blocks |
 | All Wires | Every wire of the vehicle |
@@ -285,7 +318,9 @@ The colors in use. Replace one color on the whole vehicle, or color a single par
 
 Dry and wet mass with their centers, and the lift in level flight for a direction, speed and nose angle you set. It tells you how much of the weight the lift carries. Switches: *Center of Mass*, *Center of Lift*.
 
-**Each Sub-Body** (off at first) does the same for the main body and every sub-body on its own: a table with dry and wet weight, centers and lift, and marks on the vehicle. *Center of Mass* and *Center of Lift* decide which marks are drawn.
+The table of **sub-bodies** has dry and wet weight, centers and lift of each body. Its **Show** boxes (off at first) mark the center of mass of a body on the vehicle, and its lift while *Center of Lift* is on. **All Sub-Bodies** marks every one.
+
+A body that nothing joins to the main body spawns as a vehicle of its own. It is listed as *not joined*, and the centers of the vehicle leave it out.
 
 ### Radars
 

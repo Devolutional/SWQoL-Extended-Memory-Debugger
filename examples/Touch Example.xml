@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<microprocessor name="Touch Example" description="A button, a slider and a graph on a touch screen. Wire Touch to the composite of a monitor and Screen to its video." width="2" length="2" id_counter="7" id_counter_node="4"><nodes><n id="1" component_id="1"><node label="Touch" mode="1" type="5" description="Composite of the monitor"><position/></node></n><n id="2" component_id="2"><node label="Screen" type="6" description="Video for the monitor"><position x="1"/></node></n><n id="3" component_id="3"><node label="On" description="The button"><position z="1"/></node></n><n id="4" component_id="4"><node label="Value" type="1" description="The slider while the button is on"><position x="1" z="1"/></node></n></nodes><group><data><inputs/><outputs/></data><components><c type="56"><object id="5" script="-- A button, a slider and a graph on a touch screen.
+-- Click the monitor in the creator to touch it.
+on = false
+was = false
+level = 0.5
+graph = {}
+t = 0
+
+function inside(x, y, a, b, w, h)
+	return x &gt;= a and x &lt; a + w and y &gt;= b and y &lt; b + h
+end
+
+function onTick()
+	t = t + 1
+	w, h = input.getNumber(1), input.getNumber(2)
+	x, y = input.getNumber(3), input.getNumber(4)
+	touch = input.getBool(1)
+
+	-- switch over once for every touch
+	if touch and not was and inside(x, y, 2, 2, 30, 11) then on = not on end
+	was = touch
+
+	-- the slider follows the finger
+	if touch and inside(x, y, 34, 2, w - 36, 11) then
+		level = math.max(0, math.min(1, (x - 36) / (w - 41)))
+	end
+
+	value = on and level * (1 + 0.1 * math.sin(t / 10)) or 0
+	if t % 3 == 0 then
+		table.insert(graph, value)
+		if #graph &gt; w then table.remove(graph, 1) end
+	end
+
+	output.setBool(1, on)
+	output.setNumber(1, value)
+end
+
+function onDraw()
+	w, h = screen.getWidth(), screen.getHeight()
+	screen.setColor(8, 12, 18)
+	screen.drawClear()
+
+	if on then screen.setColor(30, 120, 60) else screen.setColor(60, 66, 76) end
+	screen.drawRectF(2, 2, 30, 11)
+	screen.setColor(255, 255, 255)
+	screen.drawTextBox(2, 2, 30, 11, on and &quot;ON&quot; or &quot;OFF&quot;, 0, 0)
+
+	screen.setColor(40, 46, 56)
+	screen.drawRectF(34, 2, w - 36, 11)
+	screen.setColor(90, 170, 255)
+	screen.drawRectF(35 + level * (w - 41), 3, 3, 9)
+
+	screen.setColor(255, 170, 60)
+	for i = 2, #graph do
+		screen.drawLine(i - 1, h - 2 - graph[i - 1] * (h - 24), i, h - 2 - graph[i] * (h - 24))
+	end
+	screen.setColor(170, 180, 195)
+	screen.drawText(2, 16, string.format(&quot;%.2f&quot;, value or 0))
+end
+"><pos x="-1"/><in1 component_id="1"/></object></c><c type="29"><object id="6"><pos x="1"/><in1 component_id="5"/></object></c><c type="31"><object id="7"><pos x="1" y="-1"/><in1 component_id="5"/></object></c></components><components_bridge><c type="4"><object id="1"><pos x="-3"/></object></c><c type="7"><object id="2"><pos x="3" y="1.25"/><in1 component_id="5" node_index="1"/></object></c><c type="1"><object id="3"><pos x="3"/><in1 component_id="6"/></object></c><c type="3"><object id="4"><pos x="3" y="-1"/><in1 component_id="7"/></object></c></components_bridge><groups/><component_states><c0 id="5" script="-- A button, a slider and a graph on a touch screen.
+-- Click the monitor in the creator to touch it.
+on = false
+was = false
+level = 0.5
+graph = {}
+t = 0
+
+function inside(x, y, a, b, w, h)
+	return x &gt;= a and x &lt; a + w and y &gt;= b and y &lt; b + h
+end
+
+function onTick()
+	t = t + 1
+	w, h = input.getNumber(1), input.getNumber(2)
+	x, y = input.getNumber(3), input.getNumber(4)
+	touch = input.getBool(1)
+
+	-- switch over once for every touch
+	if touch and not was and inside(x, y, 2, 2, 30, 11) then on = not on end
+	was = touch
+
+	-- the slider follows the finger
+	if touch and inside(x, y, 34, 2, w - 36, 11) then
+		level = math.max(0, math.min(1, (x - 36) / (w - 41)))
+	end
+
+	value = on and level * (1 + 0.1 * math.sin(t / 10)) or 0
+	if t % 3 == 0 then
+		table.insert(graph, value)
+		if #graph &gt; w then table.remove(graph, 1) end
+	end
+
+	output.setBool(1, on)
+	output.setNumber(1, value)
+end
+
+function onDraw()
+	w, h = screen.getWidth(), screen.getHeight()
+	screen.setColor(8, 12, 18)
+	screen.drawClear()
+
+	if on then screen.setColor(30, 120, 60) else screen.setColor(60, 66, 76) end
+	screen.drawRectF(2, 2, 30, 11)
+	screen.setColor(255, 255, 255)
+	screen.drawTextBox(2, 2, 30, 11, on and &quot;ON&quot; or &quot;OFF&quot;, 0, 0)
+
+	screen.setColor(40, 46, 56)
+	screen.drawRectF(34, 2, w - 36, 11)
+	screen.setColor(90, 170, 255)
+	screen.drawRectF(35 + level * (w - 41), 3, 3, 9)
+
+	screen.setColor(255, 170, 60)
+	for i = 2, #graph do
+		screen.drawLine(i - 1, h - 2 - graph[i - 1] * (h - 24), i, h - 2 - graph[i] * (h - 24))
+	end
+	screen.setColor(170, 180, 195)
+	screen.drawText(2, 16, string.format(&quot;%.2f&quot;, value or 0))
+end
+"><pos x="-1"/><in1 component_id="1"/></c0><c1 id="6"><pos x="1"/><in1 component_id="5"/></c1><c2 id="7"><pos x="1" y="-1"/><in1 component_id="5"/></c2></component_states><component_bridge_states><c0 id="1"><pos x="-3"/></c0><c1 id="2"><pos x="3" y="1.25"/><in1 component_id="5" node_index="1"/></c1><c2 id="3"><pos x="3"/><in1 component_id="6"/></c2><c3 id="4"><pos x="3" y="-1"/><in1 component_id="7"/></c3></component_bridge_states><group_states/></group></microprocessor>

@@ -53,8 +53,9 @@ pub struct Door {
     pub base: Point,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Default)]
 pub enum Fluid {
+    #[default]
     None,
     /// Prefab tank for liquids, volume in fluid units.
     Tank(f64),
@@ -65,7 +66,7 @@ pub enum Fluid {
 }
 
 /// What a block definition contributes.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Default)]
 pub struct Geometry {
     pub surfaces: Vec<Surface>,
     /// Mirrored axes of the placed variant.
@@ -96,6 +97,8 @@ pub struct Input {
     pub geometry: Vec<Geometry>,
     /// Dry mass and parts of each body.
     pub bodies: Vec<(f64, Vec<Part>)>,
+    /// Bodies that a flexible ammo belt holds together. Other wires don't: the game splits such bodies.
+    pub belts: Vec<(usize, usize)>,
 }
 
 /// Positions are metres in vehicle space.
@@ -136,8 +139,11 @@ pub struct Flight {
     /// Fluid spawners whose space is not closed; the game leaves those empty.
     pub open_tanks: usize,
     /// What pushes water away, by height in voxels: x, first and last z, and the mass that carries.
-    pub layers: BTreeMap<i32, Vec<([i32; 3], f64)>>,
+    pub layers: BTreeMap<i32, Vec<([i32; 3], f64, usize)>>,
     pub pipes: Vec<super::pipes::Run>,
+    /// For every body the lowest one it hangs together with.
+    pub assemblies: Vec<usize>,
+    pub afloat: Option<Afloat>,
 }
 
 fn add(a: Point, b: Point) -> Point {
@@ -454,6 +460,89 @@ fn inside(shell: &Shell, mut visit: impl FnMut(Point, f64)) {
     }
 }
 
+/// How the vehicle sits in calm water. Angles in degrees, heights in voxels.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Afloat {
+    pub weighs: f64,
+    /// What the hull holds up when all of it is under water.
+    pub carries: f64,
+    /// Height of the water while it is level, None if it sinks.
+    pub line: Option<f64>,
+    pub low: f64,
+    /// To the right.
+    pub lean: f64,
+    /// Nose up.
+    pub trim: f64,
+}
+
+impl Afloat {
+    pub fn upright(&self) -> bool {
+        self.lean.abs() < 60. && self.trim.abs() < 60.
+    }
+
+    pub fn verdict(&self) -> String {
+        if self.line.is_none() {
+            return if self.carries < 0.05 * self.weighs { "sinks, no closed hull" } else { "sinks, too heavy" }.to_owned();
+        }
+        if !self.upright() {
+            return "floats, but turns over".to_owned();
+        }
+        let part = |angle: f64, up: &str, down: &str| {
+            (angle.abs() >= 1.).then(|| format!("{:.0}° {}", angle.abs(), if angle > 0. { up } else { down }))
+        };
+        let tilt: Vec<_> = [part(self.lean, "to the right", "to the left"), part(self.trim, "nose up", "nose down")].into_iter().flatten().collect();
+        if tilt.is_empty() { "floats level".to_owned() } else { format!("floats, {}", tilt.join(", ")) }
+    }
+}
+
+/// How far a hull turns until the water holds it: to its +X side (`axis` 0) or its +Z side (2). 180 when nothing holds it.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+fn rest(cells: &[([f64; 3], f64)], mass: f64, center: [f64; 3], axis: usize) -> f64 {
+    let points: Vec<[f64; 3]> = cells.iter().map(|(at, part)| [at[axis] - center[axis], at[1] - center[1], *part]).collect();
+    let reach = points.iter().map(|p| p[0].hypot(p[1])).fold(1., f64::max);
+    let step = (reach / 2000.).max(0.25);
+    let mut bins = vec![[0.; 2]; (reach * 2. / step) as usize + 4];
+    // Sideways distance from the middle of the water it pushes away to the weight: above 0 turns it further.
+    let mut pull = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        bins.fill([0.; 2]);
+        let last = bins.len() - 1;
+        for [a, y, part] in &points {
+            let bin = &mut bins[(((y * cos - a * sin + reach) / step) as usize + 1).min(last)];
+            bin[0] += part;
+            bin[1] += part * (a * cos + y * sin);
+        }
+        let (mut left, mut side) = (mass, 0.);
+        for [part, moment] in bins.iter().filter(|bin| bin[0] > 0.) {
+            let share = (left / part).min(1.);
+            side += moment * share;
+            left -= part * share;
+            if left <= 0. {
+                break;
+            }
+        }
+        -side / mass
+    };
+    let (right, left) = (pull(0.5), -pull(-0.5));
+    if right <= 0. && left <= 0. {
+        return 0.;
+    }
+    let way = if right > left { 1. } else { -1. };
+    let mut angle = 0.5;
+    while angle < 180. && pull(angle * way) * way > 0. {
+        angle += if angle < 10. { 0.5 } else { 1. };
+    }
+    if angle >= 180. {
+        return 180. * way;
+    }
+    let (mut low, mut high) = (angle - 1., angle);
+    for _ in 0..6 {
+        let middle = f64::midpoint(low, high);
+        if pull(middle * way) * way > 0. { low = middle } else { high = middle }
+    }
+    high * way
+}
+
 /// Visits the cells of a body, blocks included, from its outer skin. There the walls belong to the
 /// body itself and point outwards.
 fn body(skin: &Shell, mut visit: impl FnMut(Point, f64)) {
@@ -653,7 +742,7 @@ fn drained(input: &Input, parts: &[Part]) -> HashMap<usize, f64> {
 }
 
 pub fn analyse(input: &Input) -> Flight {
-    let mut flight = Flight { pipes: super::pipes::trace(input), ..Flight::default() };
+    let mut flight = Flight { pipes: super::pipes::trace(input), assemblies: super::pipes::assemblies(input), ..Flight::default() };
     // The physics engine keeps joined bodies within a mass ratio of 40: it moves mass from the
     // heavy ones to the light ones, and corrects gravity so that each still weighs the same.
     let dry: f64 = input.bodies.iter().map(|(mass, _)| *mass).sum();
@@ -692,11 +781,11 @@ pub fn analyse(input: &Input) -> Flight {
             let part = part * sea;
             let runs = flight.layers.entry(y).or_default();
             match runs.last_mut() {
-                Some((run, mass)) if run[0] == x && run[2] + 1 == z => {
+                Some((run, mass, of)) if *of == body_index && run[0] == x && run[2] + 1 == z => {
                     run[2] = z;
                     *mass += part;
                 },
-                _ => runs.push(([x, z, z], part)),
+                _ => runs.push(([x, z, z], part, body_index)),
             }
         });
 
@@ -847,13 +936,32 @@ impl Flight {
     pub fn waterline(&self, mass: f64) -> Option<f64> {
         let mut left = mass;
         for (&y, runs) in &self.layers {
-            let carries: f64 = runs.iter().map(|(_, mass)| mass).sum();
+            let carries: f64 = runs.iter().filter(|run| self.attached(run.2)).map(|(_, mass, _)| mass).sum();
             if carries >= left && carries > 0. {
                 return Some(f64::from(y) - 0.5 + left / carries);
             }
             left -= carries;
         }
         None
+    }
+
+    /// Whether the main body and all that is joined to it floats. `center`: of its mass, in voxels.
+    pub fn afloat(&self, mass: f64, center: [f64; 3]) -> Afloat {
+        let mut cells = Vec::new();
+        for (&y, runs) in &self.layers {
+            for ([x, from, to], part, _) in runs.iter().filter(|run| self.attached(run.2)) {
+                let each = part / f64::from(to - from + 1);
+                cells.extend((*from..=*to).map(|z| ([f64::from(*x), f64::from(y), f64::from(z)], each)));
+            }
+        }
+        let carries = cells.iter().map(|(_, part)| part).sum::<f64>() + 0.;
+        let line = self.waterline(mass).filter(|_| mass > 0.);
+        let (lean, trim) = match line {
+            Some(_) => (rest(&cells, mass, center, 0), -rest(&cells, mass, center, 2)),
+            None => (0., 0.),
+        };
+        let low = cells.iter().map(|(at, _)| at[1]).fold(f64::MAX, f64::min) - 0.5;
+        Afloat { weighs: mass, carries, line, low, lean, trim }
     }
 
     /// Outline of the hull at a height, as lines between points (x, z), all in voxels.
@@ -863,7 +971,8 @@ impl Flight {
             .get(&height)
             .into_iter()
             .flatten()
-            .flat_map(|([x, from, to], _)| (*from..=*to).map(|z| (*x, z)))
+            .filter(|run| self.attached(run.2))
+            .flat_map(|([x, from, to], _, _)| (*from..=*to).map(|z| (*x, z)))
             .collect();
         // Sides that face the same way and touch become one line.
         let mut sides: BTreeMap<(bool, i32, i32), Vec<i32>> = BTreeMap::new();
@@ -889,8 +998,14 @@ impl Flight {
         lines
     }
 
+    /// Whether a body belongs to the vehicle, and not to something next to it that nothing joins to it.
+    pub fn attached(&self, body: usize) -> bool {
+        self.assemblies.get(body).is_none_or(|&group| group == 0)
+    }
+
     pub fn lift(&self, conditions: Conditions) -> Option<Lift> {
-        Self::lift_of(&self.hulls, conditions)
+        let own = self.hulls.iter().enumerate().filter(|(body, _)| self.attached(*body));
+        Self::lift_of(own.map(|(_, hull)| hull), conditions)
     }
 
     /// The lift on one body alone.
@@ -898,7 +1013,7 @@ impl Flight {
         Self::lift_of(self.hulls.get(body..=body)?, conditions)
     }
 
-    fn lift_of(hulls: &[Hull], conditions: Conditions) -> Option<Lift> {
+    fn lift_of<'a>(hulls: impl IntoIterator<Item = &'a Hull>, conditions: Conditions) -> Option<Lift> {
         let Conditions { forward, speed, pitch } = conditions;
         let (sin, cos) = pitch.to_radians().sin_cos();
         let velocity = std::array::from_fn(|i| speed * (cos * forward[i] - if i == 1 { sin } else { 0. }));

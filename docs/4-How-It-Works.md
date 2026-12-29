@@ -4,7 +4,8 @@
 
 Background for the numbers you see. You don't need it to use the program.
 
-* [Block map and flight](#block-map-and-flight)
+* [The 3D view and flight](#the-3d-view-and-flight)
+* [Float check](#float-check)
 * [Classes, Calls and Memory](#classes-calls-and-memory)
 * [World map, NPCs, Radios and Game data](#world-map-npcs-radios-and-game-data)
 * [Fluids, Electric and Torque](#fluids-electric-and-torque)
@@ -14,7 +15,7 @@ Background for the numbers you see. You don't need it to use the program.
 * [On somebody else's server](#on-somebody-elses-server)
 * [Limits](#limits)
 
-## Block map and flight
+## The 3D view and flight
 
 Models are read from the game's folder (`rom\meshes`, `rom\data\definitions`), hull blocks from their surfaces in memory. A block without a model there is drawn as cubes. *Real shapes* off shows one cube per voxel. Moving parts are shown at rest.
 
@@ -27,7 +28,7 @@ Models are read from the game's folder (`rom\meshes`, `rom\data\definitions`), h
 
 Hull, wing and propulsion forces use the game's own formulas. A hovering test helicopter came out at 7.6 kN of thrust for 7.6 kN of weight. Not included: fins turned by logic (they count at rest), the twist a spinning rotor puts on the body, water jets and RCS thrusters. Turning speeds use the weight of the blocks without fluids.
 
-**NPCs and vehicles**: click the vehicle or the seat on the NPCs page to open it on the Overview page, with the seat selected. The Overview lists everybody on board.
+**NPCs and vehicles**: click the vehicle or the seat on the NPCs page to open it in the vehicle editor, with the seat selected. The overview there lists everybody on board.
 
 **Performance** shows the graphs of the game's F1 overlay: the main thread (PRE FRAME, its parts, HARDWARE) and one graph for each of the game's threads with all its named parts, plus F1's numbers for graphics memory and network. It reads the profiler of the game itself, so it needs game build v1.15.33. Click a part to hide it, *Freeze* holds the graph to look at a slow frame. On another build, or with a dedicated server, it shows what is left: frame lengths from the overlay, ticks, processor and memory.
 
@@ -36,7 +37,18 @@ Hull, wing and propulsion forces use the game's own formulas. A hovering test he
 * Live, contents, pressure and RPS are the game's own numbers. In a file and in the vehicle editor nothing flows yet, so the fluid is worked out: from tanks that are not empty, then from what engines, manifolds, scoops and rockets expect at that port, then on through valves, pumps and filters. If nothing says what it is, it stays "unknown fluid".
 * Connections of blocks from mods that are not installed on this PC are not known, so a run ends there.
 
+**Joined bodies**: pivots, hinges, sliders, winches and flexible ammo belts join bodies. Wires and ropes don't, and the game splits those bodies into separate vehicles when they spawn.
+
 **Each sub-body**: dry is the sum of its blocks, wet adds the fluids in its tanks. The game itself makes light sub-bodies heavier in its physics, at least 1/40 of the heaviest one, and corrects gravity for it. The weights shown are the real ones, without that.
+
+## Float check
+
+It builds the same closed skin around each body that the game builds for buoyancy, and compares it with the weight. On the test vehicles the skin had the same size as in the game, or was off by up to 0.5 m². Then it looks for the depth and the lean at which everything is in balance.
+
+* Compared with the game's own physics: a barge with its weight on one side leaned 16.5°, the check said 16. A top-heavy boat leaned about 36°, the check said 35. The depth of a raft was 7 cm off.
+* Waves, wind, speed, and water that runs in are not part of it.
+* A hull with a hole counts as open, as in the game.
+* In a file the tanks count as empty, so it says *Weighs, no fluids*. Live, and in the game's editor, the fluids count.
 
 ## Classes, Calls and Memory
 
@@ -70,7 +82,7 @@ Hull, wing and propulsion forces use the game's own formulas. A hovering test he
 
 **Ballistics**: muzzle speed, drag and lifetime are read from the running game. The calculator repeats the game's own steps, including gravity that falls off with height, wind, and rounds that disappear below 50 m/s. *Copy as Lua* gives you the same calculation for a microcontroller. Rockets are not included.
 
-Command line: `--dump out.json` writes all vehicles to a file without opening a window, `--inject` loads the overlay, `--pid N` picks a process, `--open FILE` opens a vehicle, microcontroller or addon, `--tab N` opens a tab (9 World, 10 NPCs, 11 Data, 12 Radios, 13 Fluids, 14 Electric, 15 Torque, 16 Classes, 17 Calls, 18 Player, 19 Performance, 20 Game overlay, 21 Files, 22 Component mods).
+Command line: `--dump out.json` writes all vehicles to a file without opening a window, `--inject` loads the overlay, `--pid N` picks a process, `--open FILE` opens a vehicle, microcontroller or addon, `--tab N` opens a tab (9 World, 10 NPCs, 11 Data, 12 Radios, 13 Fluids, 14 Electric, 15 Torque, 16 Classes, 17 Calls, 18 Player, 19 Performance, 20 Game overlay, 21 Files, 22 Component mods, 23 MC creator).
 
 ## Fluids, Electric and Torque
 
@@ -164,7 +176,6 @@ This part was tested in pieces: a real server accepted every request, and the wa
 
 ## Limits
 
-* The block editor does not edit the inside of a microcontroller that is on a vehicle. Its file can be edited on the *Files* page.
 * Only vehicles the game is simulating exist as objects. Far away, unloaded vehicles have nothing to read.
 * Rope nodes are listed, but not who they are connected to.
 * Offsets are for v1.15.33. After a game update the tool re-detects the block and vehicle layout, warns in the status bar, and named fields may be wrong until `src/model.h` and `src/fieldmap.inc` are updated.
