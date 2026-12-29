@@ -205,7 +205,7 @@ static void SaveFile(const std::string& name, const std::string& data) {
     Toast("Saved " + Narrow(p.c_str()));
 }
 static std::string Stamp() { SYSTEMTIME t; GetLocalTime(&t); return Fmt("%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); }
-static std::string NodesCsv(const Vehicle& v) {
+static std::string NodesCsv(const Vehicle& v, bool live = true) {
     std::string o = "component,definition,label,type,direction,x,y,z,value,connected_to,address\r\n";
     for (size_t i = 0; i < v.slots.size(); ++i) {
         auto& s = v.slots[i];
@@ -214,7 +214,7 @@ static std::string NodesCsv(const Vehicle& v) {
         if (s.source >= 0) c = SlotName(v, s.source);
         for (int t : s.targets) c += (c.empty() ? "" : "; ") + SlotName(v, t);
         auto& cp = v.comps[s.comp];
-        o += Csv(cp.title()) + "," + Csv(cp.def->key) + "," + Csv(s.label) + "," + KindName(s.kind) + "," + (s.output ? "out" : "in") + Fmt(",%d,%d,%d,", s.pos.x, s.pos.y, s.pos.z) + Csv(ValText(SlotVal((int)i), s.kind)) + "," + Csv(c) + "," + HexA(s.addr) + "\r\n";
+        o += Csv(cp.title()) + "," + Csv(cp.def->key) + "," + Csv(s.label) + "," + KindName(s.kind) + "," + (s.output ? "out" : "in") + Fmt(",%d,%d,%d,", s.pos.x, s.pos.y, s.pos.z) + (live ? Csv(ValText(SlotVal((int)i), s.kind)) : std::string()) + "," + Csv(c) + "," + HexA(s.addr) + "\r\n";
     }
     return o;
 }
@@ -1275,6 +1275,7 @@ static void BuildShow() { BU.show = true; gMap3.forget(); MU.shown.clear(); }
 
 #include "hints.h"
 #include "shell.h"
+#include "session.h"
 #include "report.h"
 #include "mcmakeui.h"
 #include "themeui.h"
@@ -1356,7 +1357,7 @@ static void Frame() {
     ImGui::BeginChild("status", ImVec2(vp->WorkSize.x, foot), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     StatusBar(foot);
     ImGui::EndChild();
-    QuickJump(); ReportWindow();
+    QuickJump(); ReportWindow(); ses::Tick();
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && GImGui->OpenPopupStack.Size) ImGui::ClosePopupToLevel(0, true);
     if (ImGui::GetTime() < S.toastUntil) {
         ImVec2 sz = ImGui::CalcTextSize(S.toast.c_str());
@@ -1386,6 +1387,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::wstring dump, inject; DWORD pid = 0; int startTab = -1;
     for (int i = 1; i < argc; ++i) {
+        if (!wcscmp(argv[i], L"--crashed") && i + 3 < argc) return ses::WriteDump(wcstoul(argv[i + 1], nullptr, 10), wcstoul(argv[i + 2], nullptr, 10), wcstoull(argv[i + 3], nullptr, 10));
         if (!wcscmp(argv[i], L"--dump") && i + 1 < argc) dump = argv[++i];
         else if (!wcscmp(argv[i], L"--inject")) inject = i + 1 < argc && argv[i + 1][0] != L'-' ? argv[++i] : OverlayPath();
         else if (!wcscmp(argv[i], L"--pid") && i + 1 < argc) pid = _wtoi(argv[++i]);
@@ -1424,7 +1426,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     io.IniFilename = nullptr; io.ConfigDragClickToInputText = true;   // a click on any number starts typing
     GImGui->TestEngineHookItems = true; GSwItemHook = HintItem;
     gDpi = scale;
-    LoadPrefs(); ThemeLoad(); UpdateStart();
+    LoadPrefs(); ThemeLoad(); UpdateStart(); ses::Watch();
     Fonts(gDpi * PF.scale / 100); Theme(gDpi * PF.scale / 100);
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(gDev, gCtx);
@@ -1448,6 +1450,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         gSwap->Present(1, 0);
         if (GetForegroundWindow() != hwnd) Sleep(30);  // stay light while the game has focus
     }
+    ses::Closed();
     CodeEnd();
     MemClose();
     W.stop();

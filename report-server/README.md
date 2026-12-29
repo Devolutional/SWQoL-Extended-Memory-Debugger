@@ -1,6 +1,6 @@
 # Bug report server
 
-Saves what people send with **Report a bug** in the Live Editor: their message, their Steam ID and, if they leave it ticked, the latest crash dump. Nothing else about the sender is saved.
+Saves what people send with **Report a bug** in the Live Editor: their message, their Steam ID, the versions and what they ticked: the latest crash dump, a snapshot of data, a vehicle file with its logic and microcontrollers. Nothing else about the sender is saved.
 
 The official one runs at `http://51.81.86.64:8787`. This is all of its program.
 
@@ -32,26 +32,35 @@ It is `REPORT_SERVER` in `src/version.h`, built into the program. If the server 
 
 ## Read the reports
 
-Every report has a folder of its own in `bug-reports` in your home folder on the server, named after the time it arrived (UTC) and the Steam ID it came from:
+They are in `bug-reports` in your home folder on the server. Every Steam ID has a folder, and the reports in it are named after the time they arrived (UTC):
 
 ```
-2026-12-29_17-38-05_76561190000000000/message.txt
-2026-12-29_17-38-05_76561190000000000/crash.dmp
+76561190000000000/2026-12-29_17-38-05.txt
+76561190000000000/2026-12-29_17-38-05.dmp
 ```
 
-`crash.dmp` is there if one came with it, and its file date is when the crash happened. WinDbg and Visual Studio open it.
+The `.txt` is the message. The `.dmp` with the same name is there if a crash dump came with it, and its file date is when the crash happened. WinDbg and Visual Studio open it. Reports without a Steam ID go into `unknown`. The ID is what the editor says, so somebody who builds their own program could send another one.
 
 ```
-ls ~/bug-reports
-tail -n +1 ~/bug-reports/*/message.txt
+ls ~/bug-reports/*
+tail -n +1 ~/bug-reports/*/*.txt
 ```
-
-All reports of one person: `ls -d ~/bug-reports/*_76561190000000000*`. The name ends with `unknown` if the editor found no Steam ID. The ID is what the editor says, so somebody who builds their own program could send another one.
 
 To copy them to your PC: `scp -r you@51.81.86.64:bug-reports .`
 
+## Everything in one spot, for Claude
+
+`~/bug-reports/for-claude` holds every report once more, in a folder of its own with everything that came with it: message, versions, crash dump, snapshot, vehicle, logic and microcontrollers. `index.csv` lists them all, and a `README.md` in it explains the files. Copy the folder to your PC and give it to Claude:
+
+```
+scp -r you@51.81.86.64:bug-reports/for-claude .
+```
+
+A crash dump is the same file in both places and takes its space once. To get rid of a report, delete it in both.
+
 ## Good to know
 
-* It takes at most 30 reports a minute, 20 MB for each dump and 2 GB in all. The numbers are at the top of the script.
+* It takes at most 30 reports a minute, 61 MB for each (20 MB for a dump) and 5 GB in all. The numbers are at the top of the script.
+* Version 2.4 of the editor sends only the message and the dump. That still works.
 * `http` sends reports unencrypted. With a domain and a certificate, start it with `--cert` and `--key` and use an `https` address.
 * Behind nginx, Apache or Caddy, those keep their own logs with addresses in them. Switch the log off for this site.

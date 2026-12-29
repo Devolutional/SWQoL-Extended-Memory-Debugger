@@ -1,2 +1,7 @@
 [build]
 target = "x86_64-pc-windows-msvc"
+
+# Dear ImGui checks itself with assert(), which closes the whole game when something is off. A release goes on instead.
+[env]
+CXXFLAGS_x86_64_pc_windows_gnu = "-DNDEBUG"
+CXXFLAGS_x86_64_pc_windows_msvc = "-DNDEBUG"

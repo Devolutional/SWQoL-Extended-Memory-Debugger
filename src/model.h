@@ -348,7 +348,7 @@ public:
         auto d = std::make_shared<Def>();
         d->addr = a;
         if (Proc::isPtr(a)) {
-            d->key = text(a + L::D_KEY, 200);
+            d->key = text(a + L::D_KEY, 200); d->mirror = P->rd<int>(a + 0x40) & 7;
             d->name = text(a + L::D_NAME, 200);
             d->desc = text(a + L::D_DESC, 1000);
             d->mass = P->rd<float>(a + L::D_MASS);
@@ -772,7 +772,7 @@ inline std::string VehicleJson(const Builder& B, const Vehicle& v) {
     for (size_t i = 0; i < v.comps.size(); ++i) {
         auto& c = v.comps[i];
         o += (i ? ",\n" : "\n") + Fmt("{\"index\":%d,\"address\":\"0x%llX\",\"class\":", (int)i, (unsigned long long)c.addr) + J(c.cls) + ",\"definition\":" + J(c.def->key) + ",\"name\":" + J(c.def->name) +
-             ",\"custom_name\":" + J(c.custom) + Fmt(",\"body\":%d,\"voxel\":[%d,%d,%d],\"rotation\":[%d,%d,%d,%d,%d,%d,%d,%d,%d]", c.body, c.pos.x, c.pos.y, c.pos.z, c.rot[0], c.rot[1], c.rot[2], c.rot[3], c.rot[4], c.rot[5], c.rot[6], c.rot[7], c.rot[8]);
+             ",\"custom_name\":" + J(c.custom) + Fmt(",\"body\":%d,\"voxel\":[%d,%d,%d],\"mirrored\":%d,\"rotation\":[%d,%d,%d,%d,%d,%d,%d,%d,%d]", c.body, c.pos.x, c.pos.y, c.pos.z, c.def->mirror, c.rot[0], c.rot[1], c.rot[2], c.rot[3], c.rot[4], c.rot[5], c.rot[6], c.rot[7], c.rot[8]);
         auto f = B.fields(c.addr, "c_scene_vehicle_component_" + c.cls);
         if (!f.empty()) {
             o += ",\"fields\":{";

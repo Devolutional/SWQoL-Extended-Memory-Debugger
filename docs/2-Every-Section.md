@@ -426,11 +426,19 @@ May crash the game. Save first.
 
 ### Report a bug
 
-At the bottom of the left bar. Write what went wrong and press **Send**. The latest crash dump goes with it unless you untick it: the newest `.dmp` in the game's folder, or in `%LOCALAPPDATA%\CrashDumps`, up to 20 MB. Its date is shown, so you can leave out one that has nothing to do with it.
+At the bottom of the left bar. Write what went wrong, tick what should go with it and press **Send**. It works while the game runs, after the game has crashed, and after this program has crashed and was started again.
 
-The report is marked with your Steam ID, which the window shows: that of the account signed in to Steam, or else of the last one used. Nothing more is sent. Before a dump leaves your PC, the Windows name, the PC name and network addresses in it are overwritten. Steam IDs in it are not. Your message is sent as you wrote it.
+| Option | What is sent |
+|---|---|
+| Latest crash dump | The newest `.dmp` in the game's folder or in `%LOCALAPPDATA%\CrashDumps`, or the one this program writes when it crashes itself (`app_crash.dmp`), up to 20 MB. One that is older than a day is not ticked: it is from an earlier crash |
+| Snapshot of data | Versions, graphics card, overlay settings, a list of the vehicles, and the vehicle on screen with its blocks, last node values, microcontrollers and problems. It is kept while the program runs. After a crash of the game it is the state from before |
+| Vehicle | A file of your choice, with its saved ones listed newest first. **Vehicle file** is the whole `.xml`, in which the game writes the names and Steam IDs of the authors. **Logic** is a table of its nodes and what they are wired to. **Microcontrollers** are all of them, with their scripts |
 
-Reports go to `http://51.81.86.64:8787`, the project's own server, without encryption on the way. It saves the message, the Steam ID, the dump and the time, but no network address and no name. Its program is in `report-server`. To send yours somewhere else, write another address into `report_server.txt` next to the program.
+The report is marked with your Steam ID, which the window shows (that of the account signed in to Steam, or else of the last one used), and with the versions of the program, the overlay and the game. Nothing more is sent. Before a dump leaves your PC, the Windows name, the PC name and network addresses in it are overwritten. Steam IDs in it are not. Your message is sent as you wrote it.
+
+For the snapshot the program writes `last_session.json` next to itself about once a minute, and deletes it when you close it. Nobody gets it unless you send a report.
+
+Reports go to `http://51.81.86.64:8787`, the project's own server, without encryption on the way. It saves what the report holds and the time, but no network address and no name of yours. Its program is in `report-server`. To send yours somewhere else, write another address into `report_server.txt` next to the program.
 
 ### Settings
 

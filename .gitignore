@@ -30,3 +30,9 @@
 *.exe
 *.out
 *.app
+
+# Written by the program itself, can hold private data
+last_session.*
+crashed_session.json
+app_crash.*
+report_server.txt

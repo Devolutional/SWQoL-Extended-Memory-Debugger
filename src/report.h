@@ -1,4 +1,5 @@
-// Report a bug: sends a message, the Steam ID and the latest crash dump to the server of report-server/. Nothing else is sent, and nothing without a click on Send.
+// Report a bug: sends a message, the Steam ID, the version and what is ticked (crash dump, snapshot, vehicle) to the server of report-server/. Nothing
+// is sent without a click on Send.
 //
 // A crash dump holds folder paths and scraps of the game's memory, so the names of the Windows user and the PC and the network addresses in it
 // are blanked out before it leaves. They are overwritten in place, which keeps the dump readable for a debugger.
@@ -6,7 +7,7 @@
 #include <memory>
 
 namespace rep {
-constexpr size_t kMostDump = 20u << 20, kMostText = 4000;
+constexpr size_t kMostDump = 20u << 20, kMostText = 4000, kMostAll = 60u << 20;   // the server takes no more either
 
 // ---- names in a dump
 using Bytes = std::string;
@@ -61,35 +62,48 @@ inline std::string SteamId() {
 }
 
 // ---- the latest dump
-struct Dump { std::wstring path; FILETIME time{}; size_t size = 0; };
-inline Dump Latest(const std::wstring& game) {
+struct Dump { std::wstring path; FILETIME time{}; size_t size = 0; bool fresh() const { FILETIME n; GetSystemTimeAsFileTime(&n); auto t = [](FILETIME f) { return (u64)f.dwHighDateTime << 32 | f.dwLowDateTime; }; return t(n) - t(time) < 864000000000ull; } };   // fresh: of the last 24 hours
+inline Dump Latest(const std::wstring& game, const std::wstring& home) {
     Dump r; wchar_t local[MAX_PATH] = {}; const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
     auto look = [&](const std::wstring& dir, const wchar_t* what) {
         WIN32_FIND_DATAW f; HANDLE h = FindFirstFileW((dir + L"\\" + what).c_str(), &f); if (h == INVALID_HANDLE_VALUE) return;
         do if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !f.nFileSizeHigh && f.nFileSizeLow > 32 && f.nFileSizeLow <= kMostDump && (r.path.empty() || CompareFileTime(&f.ftLastWriteTime, &r.time) > 0)) r = {dir + L"\\" + f.cFileName, f.ftLastWriteTime, f.nFileSizeLow}; while (FindNextFileW(h, &f)); FindClose(h);
     };
-    if (!game.empty()) look(game, L"*.dmp"); if (n && n < MAX_PATH) for (auto w : {L"stormworks*.dmp", L"SWQoL*.dmp"}) look(std::wstring(local) + L"\\CrashDumps", w);   // where Windows puts them, if it is told to keep them
+    if (!game.empty()) look(game, L"*.dmp"); look(home, L"app_crash.dmp"); if (n && n < MAX_PATH) for (auto w : {L"stormworks*.dmp", L"SWQoL*.dmp"}) look(std::wstring(local) + L"\\CrashDumps", w);   // where Windows puts them, if it is told to keep them
     return r;
 }
 
+// ---- what a vehicle file holds
+inline std::string Boards(const VFile& f) {   // every microcontroller as the game wrote it
+    std::string o = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<microcontrollers>\n"; int n = 0;
+    for (size_t b = 0; b < f.now.bodies.size(); ++b) for (auto& c : f.now.bodies[b]) if (auto* q = VFile::o(c)) if (auto* m = q->child("microprocessor_definition")) { const V3i p = VFile::pos(c); o += Fmt("<!-- %d: body %d, voxel %d %d %d -->\n", ++n, (int)b, p.x, p.y, p.z); m->write(o); o += "\n"; }
+    return n ? o + "</microcontrollers>\n" : "";
+}
+
 // ---- sending
+struct Part { std::string name, data; };   // names the server knows: see FILES in bug_report_server.py
 struct Job { std::atomic<int> state{0}; std::string error; };   // 0 on its way, 1 arrived, 2 failed. error is written before state.
-inline bool Post(std::string url, const std::string& message, const std::string& steam, const std::string& dump, std::string& error) {
+inline bool Post(std::string url, const std::vector<Part>& parts, const std::string& steam, std::string& error) {
     if (url.find("://") == std::string::npos) url = "http://" + url; while (!url.empty() && url.back() == '/') url.pop_back(); const std::wstring w = upd::Wide(url + "/report");
     wchar_t host[256], path[1024]; URL_COMPONENTS u{}; u.dwStructSize = sizeof u; u.lpszHostName = host; u.dwHostNameLength = 256; u.lpszUrlPath = path; u.dwUrlPathLength = 1024;
     if (!WinHttpCrackUrl(w.c_str(), 0, 0, &u)) { error = "The address of the report server is not valid."; return false; }
-    const std::string body = message + dump; const std::wstring head = L"Content-Type: application/octet-stream\r\nX-Message-Length: " + std::to_wstring(message.size()) + (steam.empty() ? L"" : L"\r\nX-Steam-Id: " + upd::Wide(steam));
-    HINTERNET s = WinHttpOpen(L"SWQoL", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0); if (!s) s = WinHttpOpen(L"SWQoL", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0); if (s) WinHttpSetTimeouts(s, 10000, 10000, 60000, 30000);
+    std::string body, list; for (auto& p : parts) { list += (list.empty() ? "" : ";") + p.name + "=" + std::to_string(p.data.size()); body += p.data; } if (body.size() > kMostAll) { error = "The report is too large. Leave the vehicle file or the crash dump out."; return false; }
+    const std::wstring head = L"Content-Type: application/octet-stream\r\nX-Files: " + upd::Wide(list) + (steam.empty() ? L"" : L"\r\nX-Steam-Id: " + upd::Wide(steam));
+    HINTERNET s = WinHttpOpen(L"SWQoL", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0); if (!s) s = WinHttpOpen(L"SWQoL", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0); if (s) WinHttpSetTimeouts(s, 10000, 10000, 300000, 60000);
     HINTERNET c = s ? WinHttpConnect(s, host, u.nPort, 0) : nullptr, r = c ? WinHttpOpenRequest(c, L"POST", path, nullptr, nullptr, nullptr, u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
     if (r) { DWORD off = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS; WinHttpSetOption(r, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof off); }
     DWORD code = 0, n = sizeof code; bool ok = r && WinHttpSendRequest(r, head.c_str(), (DWORD)-1, (void*)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0) && WinHttpReceiveResponse(r, nullptr) && WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &n, nullptr);
-    if (!ok) error = "The report server can't be reached. Check your internet connection or try again later."; else if (code != 200) { ok = false; error = code == 429 ? "Too many reports are coming in right now. Try again in a minute." : code == 413 ? "The report is too large. Send it without the crash dump." : "The report server answered with error " + std::to_string(code) + "."; }
+    if (!ok) error = "The report server can't be reached. Check your internet connection or try again later."; else if (code != 200) { ok = false; error = code == 429 ? "Too many reports are coming in right now. Try again in a minute." : code == 413 ? "The report is too large. Leave the vehicle file or the crash dump out." : "The report server answered with error " + std::to_string(code) + "."; }
     if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); if (s) WinHttpCloseHandle(s); return ok;
 }
-inline std::shared_ptr<Job> Send(const std::string& url, const std::string& message, const std::string& steam, const std::wstring& dump) {
-    auto j = std::make_shared<Job>(); std::thread([=] {   // on its own: closing the program does not wait for a slow server
-        std::string d, e; if (!dump.empty()) { d = upd::ReadAll(dump); if (d.compare(0, 4, "MDMP")) e = "The crash dump can't be read. Send the report without it."; else Clean(d, Names()); }
-        const bool ok = e.empty() && Post(url, message, steam, d, e); j->error = e; j->state = ok ? 1 : 2;
+struct Want { std::string url, message, steam, info, vehicle; std::wstring dump, before; bool whole = false, logic = false, boards = false, snapshot = false; std::string csv; ses::State now; };
+inline std::shared_ptr<Job> Send(Want q) {
+    auto j = std::make_shared<Job>(); std::thread([q, j] {   // on its own: closing the program does not wait for a slow server
+        std::string e; std::vector<Part> p; auto add = [&](const char* n, std::string d) { if (!d.empty()) p.push_back({n, std::move(d)}); }; add("message.txt", q.message); add("info.txt", q.info);
+        if (!q.dump.empty()) { std::string d = upd::ReadAll(q.dump); if (d.compare(0, 4, "MDMP")) e = "The crash dump can't be read. Send the report without it."; else { Clean(d, Names()); add("crash.dmp", d); } }
+        if (q.snapshot) { if (q.now.veh || q.now.snap || q.before.empty()) add("snapshot.json", ses::Json(q.now)); if (!q.before.empty()) add("snapshot_before_crash.json", upd::ReadAll(q.before)); }
+        if (e.empty() && !q.vehicle.empty()) { std::string t; VFile f; if (!ReadAll(q.vehicle, t)) e = "The vehicle file can't be read."; else { if (q.boards) { const std::string bad = VFile::parse(t, f); if (bad.empty()) add("microcontrollers.xml", Boards(f)); } if (q.whole) add("vehicle.xml", t); add("logic.csv", q.csv); } }
+        const bool ok = e.empty() && Post(q.url, p, q.steam, e); if (ok && !q.before.empty()) DeleteFileW(q.before.c_str()); j->error = e; j->state = ok ? 1 : 2;
     }).detach(); return j;
 }
 // report_server.txt next to the program comes before the address that was built in.
@@ -101,27 +115,52 @@ inline std::string Server(const std::wstring& home) {
 }
 
 static void ReportWindow() {
-    static char text[rep::kMostText + 1]; static bool with = true; static rep::Dump dump; static std::string server, steam, error; static std::shared_ptr<rep::Job> job; static bool done = false; const float fs = ImGui::GetFontSize();
-    if (gReportAsk) { gReportAsk = false; ImGui::OpenPopup("Report a bug"); dump = rep::Latest(upd::Wide(gGameKnown)); server = rep::Server(HomeFolder()); steam = rep::SteamId(); done = false; if (!job) error.clear(); }
+    static char text[rep::kMostText + 1]; static bool with = true, snap = true, whole = true, logic = true, boards = true, before = false; static rep::Dump dump; static std::string server, steam, error, vehicle; static std::vector<Entry> files; static std::shared_ptr<rep::Job> job; static bool done = false; const float fs = ImGui::GetFontSize();
+    if (gReportAsk) {
+        gReportAsk = done = false; ImGui::OpenPopup("Report a bug"); dump = rep::Latest(upd::Wide(gGameKnown), HomeFolder()); with = dump.fresh(); server = rep::Server(HomeFolder()); steam = rep::SteamId(); if (!job) error.clear(); before = upd::Exists(ses::Path(L"crashed_session.json"));
+        files.clear(); if (!gPlaces.data.empty()) for (auto& e : ListFolder(gPlaces.data + "\\vehicles")) if (!e.folder && EndsWith(e.name, ".xml")) files.push_back(e); std::sort(files.begin(), files.end(), [](const Entry& a, const Entry& b) { return a.time > b.time; });
+        // The one that is being worked on: open in the block editor, or saved under the name of the one on screen.
+        if (vehicle.empty()) { if (BU.open && !BU.f.path.empty()) vehicle = BU.f.path; else if (!ses::gLast.name.empty()) for (auto& e : files) if (!_stricmp(BareName(e.name).c_str(), ses::gLast.name.c_str())) { vehicle = gPlaces.data + "\\vehicles\\" + e.name; break; } }
+    }
     if (job && job->state) {   // also while the window is closed
-        if (job->state == 1) { text[0] = 0; with = done = true; error.clear(); Toast("Report sent. Thank you."); } else { error = "Not sent. " + job->error; if (!ImGui::IsPopupOpen("Report a bug")) Toast(error); } job.reset();
+        if (job->state == 1) { text[0] = 0; vehicle.clear(); done = true; error.clear(); Toast("Report sent. Thank you."); } else { error = "Not sent. " + job->error; if (!ImGui::IsPopupOpen("Report a bug")) Toast(error); } job.reset();
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(.5f, .5f)); bool open = true;
     if (!ImGui::BeginPopupModal("Report a bug", &open, ImGuiWindowFlags_AlwaysAutoResize)) return;
     if (done) { done = false; ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
-    const float w = fs * 34; ImGui::TextUnformatted("What went wrong, and what did you do just before?"); ImGui::BeginDisabled(job != nullptr);
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); ImGui::InputTextMultiline("##text", text, sizeof text, ImVec2(w, fs * 10));
-    if (dump.path.empty()) ImGui::TextColored(cDim, "No crash dump was found, so only your message is sent.");
+    const float w = fs * 36, in = fs * 1.6f; ImGui::TextUnformatted("What went wrong, and what did you do just before?"); ImGui::BeginDisabled(job != nullptr);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); ImGui::InputTextMultiline("##text", text, sizeof text, ImVec2(w, fs * 7));
+    ImGui::Spacing(); ImGui::TextUnformatted("Send with it");
+    // the crash dump
+    ImGui::BeginDisabled(dump.path.empty()); bool none = false; ImGui::Checkbox("Latest crash dump", dump.path.empty() ? &none : &with); ImGui::EndDisabled(); ImGui::SameLine();
+    if (dump.path.empty()) ImGui::TextColored(cDim, "none found");
     else {
         SYSTEMTIME u, l; FileTimeToSystemTime(&dump.time, &u); SystemTimeToTzSpecificLocalTime(nullptr, &u, &l); wchar_t day[64] = L"", at[32] = L""; GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &l, nullptr, day, 64); GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &l, nullptr, at, 32);
-        ImGui::Checkbox("Send the latest crash dump too", &with); ImGui::SameLine(); ImGui::TextColored(cDim, "%s %s, %d KB", upd::Thin(day).c_str(), upd::Thin(at).c_str(), (int)(dump.size >> 10)); Tip("%s", upd::Thin(dump.path).c_str());
+        ImGui::TextColored(dump.fresh() ? cDim : cWarn, "%s %s, %d KB%s", upd::Thin(day).c_str(), upd::Thin(at).c_str(), (int)(dump.size >> 10), dump.fresh() ? "" : ", from an earlier crash"); Tip("%s\nWindows name, PC name and network addresses in it are blanked out first.", upd::Thin(dump.path).c_str());
     }
-    ImGui::EndDisabled(); ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w); if (!dump.path.empty()) ImGui::TextColored(cDim, "Your Windows name, PC name and network addresses are blanked out of the crash dump first.");
-    if (steam.empty()) ImGui::TextColored(cDim, "Your Steam ID was not found, so the report goes without one."); else ImGui::TextColored(cDim, "The report is marked with your Steam ID, %s.", steam.c_str());
+    // the snapshot
+    ImGui::Checkbox("Snapshot of data", &snap); ImGui::SameLine(); const auto& L = ses::gLast;
+    ImGui::TextColored(cDim, "%s", (before ? std::string("from before the program closed by itself") + (L.veh ? ", and from now" : "") : L.veh ? (L.running ? std::string("what the editor shows now") : "from " + L.clock + ", before the game closed") : std::string("without a vehicle, none was loaded yet")).c_str());
+    Tip("Versions, graphics card, overlay settings, a list of the vehicles, and the vehicle on screen with its blocks, node values, microcontrollers and problems. It is kept while the program runs, so it is there after a crash of the game, and after one of this program too.");
+    // the vehicle
+    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Vehicle"); ImGui::SameLine(fs * 4.2f); ImGui::SetNextItemWidth(w - ImGui::GetCursorPosX() + ImGui::GetStyle().WindowPadding.x);
+    if (ImGui::BeginCombo("##vehicle", vehicle.empty() ? "None. Choose one if the bug has to do with it" : BareName(vehicle).c_str(), ImGuiComboFlags_HeightLarge)) {
+        static char find[80]; if (ImGui::IsWindowAppearing()) { find[0] = 0; ImGui::SetKeyboardFocusHere(); } ImGui::SetNextItemWidth(-1); ImGui::InputTextWithHint("##find", "Find", find, sizeof find);
+        if (ImGui::Selectable("None", vehicle.empty())) vehicle.clear(); if (ImGui::Selectable("Another file...")) { const std::string p = AskFile(false, L"Stormworks vehicle\0*.xml\0", gPlaces.data + "\\vehicles", "", L"xml"); if (!p.empty()) vehicle = p; } ImGui::Separator();
+        int n = 0; for (auto& e : files) { const std::string b = BareName(e.name); if (find[0] && !ImStristr(b.c_str(), nullptr, find, nullptr)) continue; if (++n > 200) break; const std::string p = gPlaces.data + "\\vehicles\\" + e.name; ImGui::PushID(n); if (ImGui::Selectable(b.c_str(), p == vehicle)) vehicle = p; ImGui::PopID(); } ImGui::EndCombo();
+    }
+    if (!vehicle.empty()) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + in); ImGui::Checkbox("Vehicle file", &whole); Tip("The whole .xml. The game writes the Steam names of its authors into it."); ImGui::SameLine(0, fs); ImGui::Checkbox("Logic", &logic); Tip("A table of all logic nodes and what they are wired to."); ImGui::SameLine(0, fs); ImGui::Checkbox("Microcontrollers", &boards); Tip("Every microcontroller in it, with its scripts."); }
+    ImGui::EndDisabled(); ImGui::Spacing(); ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
+    if (steam.empty()) ImGui::TextColored(cDim, "Your Steam ID was not found, so the report goes without one."); else ImGui::TextColored(cDim, "The report is marked with your Steam ID, %s, and the version of the program.", steam.c_str());
     if (!server.empty()) ImGui::TextColored(cDim, "It goes to %s.", server.c_str());
     if (server.empty() && !job) ImGui::TextColored(cWarn, "No report server is set. Write its address into report_server.txt next to this program, then open this window again."); else if (!error.empty()) ImGui::TextColored(cBad, "%s", error.c_str());
     ImGui::PopTextWrapPos(); ImGui::Spacing(); const bool dumped = with && !dump.path.empty(); bool any = false; for (const char* c = text; *c; ++c) any |= !isspace((unsigned char)*c);
-    ImGui::BeginDisabled(job || server.empty() || !(any || dumped)); if (ImGui::Button(job ? "Sending..." : "Send", ImVec2(fs * 7, 0))) { error.clear(); job = rep::Send(server, any ? text : "", steam, dumped ? dump.path : L""); } ImGui::EndDisabled();
+    ImGui::BeginDisabled(job || server.empty() || !(any || dumped)); if (ImGui::Button(job ? "Sending..." : "Send", ImVec2(fs * 7, 0))) {
+        error.clear(); rep::Want q; q.url = server; q.message = any ? text : ""; q.steam = steam; if (dumped) q.dump = dump.path; q.now = L; q.snapshot = snap; if (snap && before) q.before = ses::Path(L"crashed_session.json");
+        q.info = Fmt("program: " APP_VERSION "\noverlay: %s, build %d of %d\ngame: %s, build %08X, %s\n", L.overlay.c_str(), L.overlayBuild, kOverlayBuild, L.exe.empty() ? "not seen" : L.exe.c_str(), L.stamp, L.running ? "running" : "not running") + (vehicle.empty() ? "" : "vehicle: " + BareName(vehicle) + "\n");
+        if (!vehicle.empty() && (whole || logic || boards)) { q.vehicle = vehicle; q.whole = whole; q.logic = logic; q.boards = boards; if (logic) { VFile f; if (VFile::load(vehicle, f).empty()) q.csv = NodesCsv(*f.vehicle(gLib), false); } }
+        job = rep::Send(std::move(q));
+    } ImGui::EndDisabled();
     ImGui::SameLine(); if (ImGui::Button(job ? "Close" : "Cancel", ImVec2(fs * 7, 0)) || !open || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }

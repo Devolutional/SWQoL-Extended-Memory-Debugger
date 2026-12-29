@@ -41,7 +41,7 @@ use windows::Win32::Foundation::{BOOL, HINSTANCE, TRUE};
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
 /// Shown in the menu. Raise it with every release, so it is clear which DLL is loaded.
-const EDITOR_TOOLS_VERSION: &str = "Editor Tools 2.2";
+const EDITOR_TOOLS_VERSION: &str = "Editor Tools 2.3";
 const CONFIG_FILE: &str = "swEditorOverlay.toml";
 
 // Prevent re-entrant eject requests while cleanup and hook draining are in progress.
