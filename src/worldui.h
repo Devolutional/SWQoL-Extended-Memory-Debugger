@@ -774,7 +774,7 @@ static void TabNpcs() {
         for (auto& e : gNpc.ev) s += Fmt("%.1f,", gNpc.last - e.t) + Csv(e.who) + Fmt(",%u,", e.id) + Csv(e.what) + Fmt(",%.0f\n", e.d);
         SaveFile("npc-events-" + Stamp() + ".csv", s);
     }
-    ImGui::SameLine(); MemBar(false);
+    ImGui::SameLine(); EditNote();
     std::vector<std::pair<const WObj*, Relation>> l;
     int cnt[5] = {};
     for (auto& o : w.objs) {

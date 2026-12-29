@@ -56,6 +56,7 @@ static void AddonOpen(const std::string& dir) {
 // Any file, by what is in it.
 static void OpenAny(const std::string& p) {
     if (IsFolder(p)) { if (IsFile(p + "\\playlist.xml")) { AddonOpen(p); S.gotoTab = TAB_FILES; } else if (IsFile(p + "\\mod.xml")) { extern void ModOpenPath(const std::string&); ModOpenPath(p); } else Toast("This folder holds no addon and no mod"); return; }
+    if (EndsWith(Lower(p), ".obj") || EndsWith(Lower(p), ".ply") || EndsWith(Lower(p), ".ogg")) { extern void StDrop(const std::string&); StDrop(p); return; }
     if (EndsWith(p, ".bin")) { extern void ModOpenPath(const std::string&); ModOpenPath(p); return; }
     if (Lower(FileName(p)) == "project.txt") { McOpenFile(p); return; }
     if (EndsWith(p, ".lua")) { if (!_stricmp(FileName(p).c_str(), "script.lua")) { AddonOpen(FolderOf(p)); S.gotoTab = TAB_FILES; } else Toast("Only an addon's script.lua can be opened"); return; }
@@ -71,8 +72,8 @@ static void AddonView() {
     ImGui::SameLine(); if (ImGui::Button("Show folder")) ShowInFolder(FU.addon + "\\playlist.xml"); ImGui::SameLine(); if (ImGui::Button("Close##ad")) { FU.addon.clear(); return; }
     if (!ImGui::BeginTabBar("adt")) return;
     if (ImGui::BeginTabItem("Script")) {
-        const bool began = ImGui::Checkbox("Edit", &FU.edit) && FU.edit; ImGui::SameLine(); int lines = 1; for (char c : FU.script) lines += c == '\n'; ImGui::TextColored(cDim, "%d lines, %s%s", lines, SizeText(FU.script.size()).c_str(), dirty ? ", changed" : "");
-        static CodeBox box; static std::string of; if (of != FU.addon) { of = FU.addon; box = CodeBox(); } box.readOnly = !FU.edit; if (began) box.focus = true; ImGui::SameLine(0, fs); if (ImGui::Button("Find")) { if (box.finding) box.close(); else box.find(FU.script); } Tip("Ctrl + F");
+        int lines = 1; for (char c : FU.script) lines += c == '\n'; ImGui::TextColored(cDim, "%d lines, %s%s", lines, SizeText(FU.script.size()).c_str(), dirty ? ", changed" : "");
+        static CodeBox box; static std::string of; if (of != FU.addon) { of = FU.addon; box = CodeBox(); } ImGui::SameLine(0, fs); if (ImGui::Button("Find")) { if (box.finding) box.close(); else box.find(FU.script); } Tip("Ctrl + F");
         CodeHost h; h.stamp = 1; h.fill = [](ls::World& w, const std::string& s) { static const std::string lua = ls::kStd, game = ls::kAddon; w.addon = true; w.add("Lua", lua, true); w.add("the game", game, true); return w.add("script", s, false); }; h.go = [](const std::string&, int) {}; box.draw("##as", FU.script, ImGui::GetContentRegionAvail(), h); ImGui::EndTabItem();
     }
     if (FU.playlist && ImGui::BeginTabItem("Locations")) {
@@ -114,7 +115,7 @@ static void TabFiles() {
         ImGuiListClipper cl; cl.Begin((int)l.size()); while (cl.Step()) for (int q = cl.DisplayStart; q < cl.DisplayEnd; ++q) { auto& f = FU.list[l[q]]; ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::PushID(l[q]); if (ImGui::Selectable(f.name.c_str(), FU.sel == l[q], ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick)) { FU.sel = l[q]; if (ImGui::IsMouseDoubleClicked(0)) OpenAny(f.path); } ImGui::PopID(); ImGui::TableNextColumn(); ImGui::TextColored(cDim, "%s", f.from.c_str()); ImGui::TableNextColumn(); if (f.size) ImGui::TextColored(cDim, "%s", SizeText(f.size).c_str()); ImGui::TableNextColumn(); ImGui::TextColored(cDim, "%s", TimeText(f.time).c_str()); }
         if (l.empty()) { ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextColored(cDim, "Nothing here"); } ImGui::EndTable();
     }
-    ImGui::SameLine(0, 8); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1)); ImGui::BeginChild("fi", ImVec2(0, 0), ImGuiChildFlags_Borders); ImGui::PopStyleColor();
+    ImGui::SameLine(0, 8); ImGui::PushStyleColor(ImGuiCol_ChildBg, ThV(TC_PANEL)); ImGui::BeginChild("fi", ImVec2(0, 0), ImGuiChildFlags_Borders); ImGui::PopStyleColor();
     if (FU.sel < 0 || FU.sel >= (int)FU.list.size()) ImGui::TextColored(cDim, "No file selected"); else { const Found f = FU.list[FU.sel]; if (f.kind == FK_VEHICLE) VehicleSummary(f); else { ImGui::PushFont(gHead); ImGui::TextWrapped("%s", f.name.c_str()); ImGui::PopFont(); ImGui::TextColored(cDim, "%s, %s", f.from.c_str(), TimeText(f.time).c_str()); if (ImGui::Button("Open")) OpenAny(f.path); ImGui::SameLine(); if (ImGui::Button("Show file")) ShowInFolder(f.path); } }
     ImGui::EndChild();
 }

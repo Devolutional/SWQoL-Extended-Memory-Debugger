@@ -141,7 +141,7 @@ static void DataBallistics() {
     ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(ImGui::GetContentRegionAvail().x, fs * 11);
     ImGui::Dummy(sz);
     auto* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), IM_COL32(16, 19, 25, 255), 4);
+    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), Th(TC_VIEW), 4);
     float mx = std::max(10.f, dist) * 1.08f, top = 10, bot = std::min(h0, h1);
     for (auto* v : {&pl, &ph, &pe}) for (auto& q : *v) { mx = std::max(mx, q.x * 1.02f); top = std::max(top, q.y); bot = std::min(bot, q.y); }
     float k = std::min((sz.x - 16) / mx, (sz.y - 24) / std::max(1.f, (top - bot) * 1.05f)), ky = k;
@@ -563,7 +563,7 @@ static void TabData() {
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("dp", ImVec2(0, 0), ImGuiChildFlags_Borders);
-    if (page == 0 || page == 1 || (page >= 4 && page <= 6)) { EditScope menu(page == 5 || page == 6 ? ED_SHARED : ED_MENU); MemBar(false); }
+    if (page == 0 || page == 1 || (page >= 4 && page <= 6)) { EditScope menu(page == 5 || page == 6 ? ED_SHARED : ED_MENU); EditNote(); }
     S.dataVehicle = page == 2; p[page].f();
     ImGui::EndChild();
 }

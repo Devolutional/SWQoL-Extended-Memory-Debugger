@@ -81,6 +81,6 @@ static void OpenToGuests() {
         if (on && !ME.on) { const std::string e = MemOpen(); if (!e.empty()) { Toast(e); return; } }
         HO.on = on; HO.pid = S.proc->pid;
     }
-    Tip("Opens your world to everybody who joins: they become admins, and their own Live Editor unlocks by itself. Admins can also kick and ban in the chat, so use it with people you know.\n\nSwitching it off takes the rights back from those who got them this way. Closing the Live Editor or unticking Allow editing does not.");
+    Tip("Opens your world to everybody who joins: they become admins, and their own Live Editor unlocks by itself. Admins can also kick and ban in the chat, so use it with people you know.\n\nSwitching it off takes the rights back from those who got them this way. Closing the Live Editor or switching editing off does not.");
     if (HO.on || !HO.given.empty()) { ImGui::SameLine(); ImGui::TextColored(cGood, "%d guest%s", (int)HO.given.size(), HO.given.size() == 1 ? "" : "s"); }
 }

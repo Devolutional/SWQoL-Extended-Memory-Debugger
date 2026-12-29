@@ -44,7 +44,7 @@ static void EditorPanel(const Vehicle& v) {
     ImGui::EndChild();
     if (props) {
         int size = PF.props; Splitter("sp", false, PF.props, -1, 800, 6000); (void)size; gPageNow = TAB_COMPS;
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1)); ImGui::BeginChild("props", ImVec2(0, 0), ImGuiChildFlags_Borders); ImGui::PopStyleColor(); EditScope copy(ED_COPY); Inspector(v); ImGui::EndChild();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ThV(TC_PANEL)); ImGui::BeginChild("props", ImVec2(0, 0), ImGuiChildFlags_Borders); ImGui::PopStyleColor(); EditScope copy(ED_COPY); Inspector(v); ImGui::EndChild();
     }
 }
 static void VehicleEditor(const std::shared_ptr<const Vehicle>& v) {

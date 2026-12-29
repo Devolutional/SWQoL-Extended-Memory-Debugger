@@ -39,7 +39,7 @@ struct McFile {
     static int problemsOf(const std::vector<Elem>& l) { std::map<int, int> n; for (auto& e : l) n[e.id]++; int bad = 0; for (auto& e : l) for (auto& f : e.from) bad += !n.count(f.first); return bad; }
 };
 
-inline u32 FileColor(const std::string& s, u32 def) { if (s.empty()) return def; const u32 v = strtoul(s.c_str(), nullptr, 16); return 0xFF000000u | (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16 & 0xFF); }
+inline u32 FileColor(const std::string& s, u32 def) { if (s.empty() || s[0] == 'x') return def; const u32 v = strtoul(s.c_str(), nullptr, 16); return 0xFF000000u | (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16 & 0xFF); }
 inline std::string ColorText(u32 c) { return Fmt("%02X%02X%02X", c & 0xFF, c >> 8 & 0xFF, c >> 16 & 0xFF); }
 
 class VFile {
@@ -105,7 +105,8 @@ public:
                 if (q) {
                     c.custom = q->get("custom_name"); auto p = std::make_shared<FilePaint>();
                     p->color[0] = FileColor(q->get("bc"), 0xFFFFFFFF); p->color[1] = FileColor(q->get("bc2"), p->color[0]); p->color[2] = FileColor(q->get("bc3"), p->color[0]); c.color = p->color[0]; p->blades = (u32)std::max(1, std::min(32, q->integer("blade_count", 4)));
-                    if (auto* s = q->raw("sc")) { size_t i = s->find(','); if (i != std::string::npos) for (++i;;) { size_t e = s->find(',', i); p->faces.push_back(FileColor(s->substr(i, e == std::string::npos ? e : e - i), 0xFF000000)); if (e == std::string::npos) break; i = e + 1; } }
+                    auto list = [&](const char* k, bool count, std::vector<u32>& to) { auto* s = q->raw(k); if (!s || s->empty()) return; size_t i = 0; if (count) { i = s->find(','); if (i == std::string::npos) return; ++i; } for (;;) { const size_t e = s->find(',', i); to.push_back(FileColor(s->substr(i, e == std::string::npos ? e : e - i), 0xFFFFFFFF)); if (e == std::string::npos) break; i = e + 1; } };   // x: white
+                    list("sc", true, p->faces); list("gc", false, p->grid);
                     c.paint = p;
                     if (auto* m = q->child("microprocessor_definition")) { Mc mc; mc.comp = (int)v->comps.size(); mc.name = m->get("name"); mc.desc = m->get("description"); mc.w = m->integer("width", 1); mc.l = m->integer("length", 1); c.mc = (int)v->mcs.size(); if (c.custom.empty()) c.custom = mc.name; v->mcs.push_back(mc); }
                 }

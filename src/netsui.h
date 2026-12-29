@@ -76,7 +76,6 @@ static void Cols(std::initializer_list<std::pair<const char*, float>> c) {
 
 // ---- changing things. Everything here lasts as long as the vehicle does, unless the game moves on by itself.
 static bool CanEdit() { return MemBlocked().empty(); }
-static void NetBar() { MemBar(false); if (AnyHeld()) { ImGui::SameLine(); LetGoButton(); } }
 // The on/off, number and composite inputs of a block: throttle, clutch, valve, relay...
 static void BlockInputs(const Vehicle& v, int comp) {
     if (!ME.on || comp < 0) return;
@@ -162,7 +161,7 @@ static void TabFluids(const Vehicle& v) {
     auto* n = NeedNets(v); if (!n) return;
     float pipe = 0, tank = 0, room = 0;
     for (auto& f : n->fluid) pipe += f.box.total; for (auto& t : n->tanks) tank += t.box.total; for (auto& r : n->rooms) room += r.box.total;
-    NetBar(); NetFilter("Block, port or fluid");
+    NetFilter("Block, port or fluid"); EditNote();
     ImGui::SameLine(); ImGui::AlignTextToFramePadding();
     ImGui::TextColored(cDim, "%s in %d pipe runs, %s in tanks, %s in rooms", Litres(pipe).c_str(), (int)n->fluid.size(), Litres(tank).c_str(), Litres(room).c_str());
     ImGui::BeginChild("fl");
@@ -224,7 +223,7 @@ static void TabFluids(const Vehicle& v) {
 static void TabElectric(const Vehicle& v) {
     auto* n = NeedNets(v); if (!n) return;
     W.wantWorld = true;  // for the infinite batteries setting
-    NetBar();
+    EditNote();
     if (NU.veh != v.addr) { NU.stored.clear(); NU.veh = v.addr; }
     NetFilter("Block or port");
     ImGui::SameLine(); ImGui::AlignTextToFramePadding();
@@ -285,7 +284,7 @@ static void TabElectric(const Vehicle& v) {
 static void TabTorque(const Vehicle& v) {
     auto* n = NeedNets(v); if (!n) return;
     std::unordered_map<int, int> where; for (int i = 0; i < (int)n->torque.size(); ++i) for (auto& p : n->torque[i].ports) if (p.ix >= 0) where[p.ix] = i;
-    NetBar(); NetFilter("Block or port");
+    NetFilter("Block or port"); EditNote();
     ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextColored(cDim, "%d shafts", (int)n->torque.size());
     Tip("A shaft is everything that turns together: the ports joined by pipes. Clutches and gearboxes sit between two shafts.");
     ImGui::BeginChild("tq");

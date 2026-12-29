@@ -44,7 +44,7 @@ Restart the game afterwards, so that it loads the new overlay.
 * The **Vehicle editor** has everything about one vehicle on one page. **Overview**, **Tabs** and **Properties** at the top right hide or show its parts. Drag the lines between them to resize. `<<` next to the tabs gives them the whole width, for long tables.
 * **MC creator** builds and tests microcontrollers. See [Microcontrollers](7-Microcontrollers.md).
 * **Export** writes JSON or CSV to an `exports` folder next to the `.exe`.
-* **Settings** (bottom left): color, size of everything, how often values are read, small sidebar.
+* **Settings** (bottom left): theme, size of everything, how often values are read, small sidebar.
 
 | Key | What it does |
 |---|---|

@@ -88,10 +88,10 @@ static int PerfGraph(const FrameWatch::View& v, const std::vector<FrameWatch::Fr
         auto bar = [&](float ms, ImU32 c) { const float h = ms / top * sz.y; if (h > 0) dl->AddRectFilled(ImVec2(x, y - h), ImVec2(x + bw - 1, y), c); y -= h; };
         if (rows.empty()) { const float ms = fr[i].total; bar(ms, ms > 33.4f ? IM_COL32(240, 110, 120, 255) : ms > 17.5f ? IM_COL32(255, 170, 70, 255) : IM_COL32(86, 156, 255, 255)); }
         for (auto& r : rows) if (!off.count(r.name)) bar(value(fr[i], r.part), r.col);
-        if (i == (mine >= 0 ? mine : hot)) dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + bw, p1.y), IM_COL32(255, 255, 255, 60));
+        if (i == (mine >= 0 ? mine : hot)) dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + bw, p1.y), Th(TC_TEXT, 60));
     }
-    for (float ms : {1000 / 60.f, 1000 / 30.f}) if (ms < top) { const float y = p1.y - ms / top * sz.y; dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), IM_COL32(255, 255, 255, 60)); dl->AddText(ImVec2(p0.x + 6, y - fs - 1), IM_COL32(255, 255, 255, 130), ms < 20 ? "16.7 ms" : "33.3 ms"); }
-    if (top <= 1000 / 60.f) dl->AddText(ImVec2(p0.x + 6, p0.y + 2), IM_COL32(255, 255, 255, 130), Fmt("%.1f ms", top).c_str());
+    for (float ms : {1000 / 60.f, 1000 / 30.f}) if (ms < top) { const float y = p1.y - ms / top * sz.y; dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), Th(TC_TEXT, 60)); dl->AddText(ImVec2(p0.x + 6, y - fs - 1), Th(TC_TEXT, 150), ms < 20 ? "16.7 ms" : "33.3 ms"); }
+    if (top <= 1000 / 60.f) dl->AddText(ImVec2(p0.x + 6, p0.y + 2), Th(TC_TEXT, 150), Fmt("%.1f ms", top).c_str());
     dl->PopClipRect();
     if (mine >= 0) {
         ImGui::BeginTooltip(); std::vector<std::pair<float, const Row*>> o; float sum = 0; for (auto& r : rows) { const float x = value(fr[mine], r.part); o.push_back({x, &r}); sum += x; }
@@ -110,7 +110,7 @@ static int PerfGraph(const FrameWatch::View& v, const std::vector<FrameWatch::Fr
                 ImGui::TableNextRow(); ImGui::TableNextColumn(); const ImVec2 q = ImGui::GetCursorScreenPos(); const bool hid = off.count(r.name) != 0;
                 if (ImGui::Selectable(("     " + r.name).c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) { if (hid) off.erase(r.name); else off.insert(r.name); }
                 Tip("%s\n%sClick to %s it in the graph.", r.name.c_str(), r.part == -1 ? "Work before the listed parts begin.\n" : r.part == -2 ? "Handing the picture over and waiting for the graphics card and the screen.\n" : r.part == -3 ? "Time in the frame that the game does not name.\n" : "", hid ? "show" : "hide");
-                ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(q.x + 2, q.y + 2), ImVec2(q.x + fs * .85f, q.y + fs - 1), hid ? IM_COL32(45, 49, 55, 255) : r.col, 3);
+                ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(q.x + 2, q.y + 2), ImVec2(q.x + fs * .85f, q.y + fs - 1), hid ? Th(TC_FIELD) : r.col, 3);
                 for (float x : {r.now, r.avg, r.most}) { ImGui::TableNextColumn(); ImGui::Text("%.2f", x); }
             }
             ImGui::EndTable();

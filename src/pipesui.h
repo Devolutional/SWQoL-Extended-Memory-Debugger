@@ -82,7 +82,7 @@ template <class L, class P> static std::string PipesDraw(const Vehicle& v, bool 
     std::sort(names.begin(), names.end(), [](const Name& a, const Name& b) { return a.hot != b.hot ? a.hot : a.size > b.size; }); std::vector<ImVec4> used;
     for (auto& n : names) {
         const ImVec2 z = ImGui::CalcTextSize(n.text.c_str()); const ImVec4 q(n.at.x + 9, n.at.y - fs * 1.3f, n.at.x + 17 + z.x, n.at.y - fs * 1.3f + z.y + 4); bool hit = q.z < p0.x || q.x > p1.x || q.w < p0.y || q.y > p1.y; for (auto& u : used) hit |= q.x < u.z && q.z > u.x && q.y < u.w && q.w > u.y; if (hit) continue; used.push_back(q);
-        dl->AddRectFilled(ImVec2(q.x, q.y), ImVec2(q.z, q.w), IM_COL32(10, 13, 18, 225), 4); dl->AddRect(ImVec2(q.x, q.y), ImVec2(q.z, q.w), n.color, 4); dl->AddText(ImVec2(q.x + 4, q.y + 2), IM_COL32(235, 238, 242, 255), n.text.c_str());
+        dl->AddRectFilled(ImVec2(q.x, q.y), ImVec2(q.z, q.w), Th(TC_VIEW, 228), 4); dl->AddRect(ImVec2(q.x, q.y), ImVec2(q.z, q.w), n.color, 4); dl->AddText(ImVec2(q.x + 4, q.y + 2), IM_COL32(235, 238, 242, 255), n.text.c_str());
     }
     PU.over = over; if (over >= 0 && PU.hover < 0) tip = RunTip(v, m.runs[over], !file);
     return tip;

@@ -44,7 +44,7 @@ static void TabPlayer() {
     if (!p && !w.players.empty()) p = &w.players[0];
     ImGui::SetNextItemWidth(fs * 13);
     if (ImGui::BeginCombo("##pp", p ? (p->name + (p->peer == w.mePeer ? " (you)" : "")).c_str() : "No player")) { for (auto& q : w.players) { ImGui::PushID(q.peer); if (ImGui::Selectable(Fmt("%s%s, peer %d", q.name.c_str(), q.peer == w.mePeer ? " (you)" : "", q.peer).c_str(), p == &q)) peer = q.peer; ImGui::PopID(); } ImGui::EndCombo(); }
-    ImGui::SameLine(); MemBar(false); OpenToGuests();
+    OpenToGuests(); ImGui::SameLine(); EditNote();
     const WObj* o = p && p->objId ? w.obj(p->objId) : nullptr;
     if (!p) { ImGui::Dummy(ImVec2(0, fs)); ImGui::TextColored(cDim, "No player is in this world."); return; }
     if (w.joined && MemBlocked().empty()) ImGui::TextColored(cWarn, W.own.pid ? "This is your own server. Health, breath, warmth, items and your position are sent to it. For the rest press Edit on the server." : "You are an admin on this server. Health, breath, warmth, items and your position are sent to it, the rest changes on your PC only.");

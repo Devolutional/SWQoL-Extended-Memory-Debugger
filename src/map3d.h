@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include "model.h"
 
+inline float gViewBack[4] = {14 / 255.f, 17 / 255.f, 22 / 255.f, 1};   // behind the picture, follows the theme
 struct V3 { float x = 0, y = 0, z = 0; };
 inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -141,7 +142,7 @@ public:
         k.id[0] = sel; k.id[1] = k.id[2] = k.id[3] = 0;
 
         D3D11_VIEWPORT vp{0, 0, (float)w, (float)h, 0, 1};
-        float bg[4] = {14 / 255.f, 17 / 255.f, 22 / 255.f, 1};
+        const float* bg = gViewBack;
         ctx->ClearRenderTargetView(rtv, bg);
         ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
         ctx->OMSetRenderTargets(1, &rtv, dsv);

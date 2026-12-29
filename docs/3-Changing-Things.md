@@ -55,21 +55,21 @@ The game's own function writes it, the one it saves worlds with. So the file has
 
 ## Component mods
 
-Pick a block on the *Component mods* page and change it on the *Settings*, *Model*, *XML*, *Lua script* or *Files* tab.
+Make a new component in the [Component studio](2-Every-Section.md#component-studio), or pick one there and change it.
 
-* **Save as my own mod** is the one to use. It makes a mod in `%APPDATA%\Stormworks\data\mods` with a key of its own, next to the original. Turn it on when you start a world, under Mods.
-* **Save over the original** changes the mod itself and keeps the old file as `.bak`. Good for your own mods. A workshop mod is put back by Steam with its next update, and everybody who plays with you needs the same file. The game's own blocks can only be saved as a mod.
+* **Save** puts it into a mod of your own, in `%APPDATA%\Stormworks\data\mods`, next to the original. **Save as...** lets you choose the mod and the key. Turn the mod on when you start a world, under Mods.
+* **Over the original**, under *Save as...*, changes the mod itself and keeps the old file as `.bak`. Good for your own mods. A workshop mod is put back by Steam with its next update, and everybody who plays with you needs the same file. The game's own blocks can only be saved as a mod.
 * A mod is read when the world starts. Load the world again after each change.
 * In multiplayer everybody needs the same mod.
 * Most mods belong to their authors. Ask before you upload a changed one.
 
 ## Changing the running game
 
-Tick **Allow editing** first.
+Press **Enable editing** in the bottom bar first, or F2. It counts for every page.
 
-* It is off every time the Live Editor starts.
+* It is off every time the Live Editor starts. It stays on when the game restarts.
 * On somebody else's server it depends on what you change, see [As a guest](#as-a-guest-on-somebody-elses-server).
-* Values you **hold** or **keep** are let go when you untick it or close the Live Editor.
+* Values you **hold** or **keep** are let go when you switch it off or close the Live Editor.
 * A wrong value can break a vehicle or crash the game. Save first.
 
 ### As a guest on somebody else's server

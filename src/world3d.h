@@ -90,7 +90,7 @@ public:
         if (!ready(dev) || !target(dev, w, h)) return false; ctx = c; const V3 r = cam.right(), u = cam.up(), a = cam.ahead(), e = cam.eye(); const float f = cam.focal();
         auto row = [](float* o, V3 d, float q) { o[0] = d.x; o[1] = d.y; o[2] = d.z; o[3] = q; };
         row(k.m[0], r * (f * h / w), -Dot(r, e) * f * h / w); row(k.m[1], u * f, -Dot(u, e) * f); row(k.m[2], {}, nearZ()); row(k.m[3], a, -Dot(a, e));   // depth runs from 1 at the camera to 0 far away
-        const V3 l{.45f, .8f, -.35f}; row(k.light, l * (1 / sqrtf(Dot(l, l))), 0); row(k.eye, e, fog); const float sky[4] = {38 / 255.f, 50 / 255.f, 64 / 255.f, 1}; memcpy(k.sky, sky, 16);
+        const V3 l{.45f, .8f, -.35f}; row(k.light, l * (1 / sqrtf(Dot(l, l))), 0); row(k.eye, e, fog); const ImVec4 sv = ThV(TC_SKY); const float sky[4] = {sv.x, sv.y, sv.z, 1}; memcpy(k.sky, sky, 16);
         D3D11_VIEWPORT vp{0, 0, (float)w, (float)h, 0, 1}; ctx->ClearRenderTargetView(rtv, sky); ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 0, 0); ctx->OMSetRenderTargets(1, &rtv, dsv); ctx->RSSetViewports(1, &vp); ctx->RSSetState(raster);
         ctx->IASetInputLayout(layout); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0); ctx->GSSetShader(nullptr, nullptr, 0); ctx->VSSetConstantBuffers(0, 1, &cb); ctx->PSSetConstantBuffers(0, 1, &cb);
         ctx->OMSetBlendState(nullptr, nullptr, ~0u); ctx->OMSetDepthStencilState(depthOn, 0); return true;

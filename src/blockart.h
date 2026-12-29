@@ -13,15 +13,17 @@
 #include <vector>
 #include "map3d.h"
 #include "defs.h"
+#include "faceshapes.h"
 
 struct BlockArt {
-    enum { TYPE_FORCE = 2, TYPE_WHEEL = 4, TYPE_WHEEL_ADV = 41, DEF_MIRROR = 0x40, DEF_SURFACES = 0x48, C_COLORS = 0x60, C_FACES = 0x70, C_BLADES = 0x264, C_BLADES_LEFT = 0x304, MOST_VERTICES = 7000000 };
+    enum { TYPE_SIGN = 28, TYPE_FORCE = 2, TYPE_WHEEL = 4, TYPE_WHEEL_ADV = 41, DEF_MIRROR = 0x40, DEF_SURFACES = 0x48, C_COLORS = 0x60, C_FACES = 0x70, C_SIGN = 0x1B8, C_BLADES = 0x264, C_BLADES_LEFT = 0x304, MOST_VERTICES = 7000000 };
     struct Point { V3 p, n; u32 color; };                        // voxels of the block; color FFFFFFFx: paint slot x
     struct Mesh { std::vector<Point> v; std::vector<u32> i, glass; };
     struct Face { std::vector<V3> p; V3 n; V3i cell; int side = -1, slot = 0; };  // side 0..5: a whole square, can be covered by a neighbour
-    struct Look { Mesh mesh, blade; std::vector<Face> faces; std::map<std::string, std::string> attr; bool known = false; bool flat = false; };
+    struct Look { Mesh mesh, blade; std::vector<Face> faces; std::map<std::string, std::string> attr; bool known = false; bool flat = false; int sign = -1; V3 mir{1, 1, 1}; };   // sign: the face with 9 x 9 squares of its own
 
     std::string rom;                                             // game folder
+    std::function<bool(const std::string&, std::string&)> local; // files that are not saved yet, asked first
     Library* lib = nullptr;                                      // all blocks, once it has read them
     int missing = 0;
 
@@ -36,7 +38,7 @@ struct BlockArt {
         std::shared_ptr<const BlockShape> own = d.shape; if (!own && lib && lib->index()) own = lib->shape(d.key);
         const V3 mir{flags & 1 ? -1.f : 1.f, flags & 2 ? -1.f : 1.f, flags & 4 ? -1.f : 1.f};
         k->attr = own ? own->attr : attributes(d.key); of = d.key;
-        surfaces(P, d, mir, *k);
+        surfaces(P, d, mir, *k); k->mir = mir; if (d.type == TYPE_SIGN) for (int f = 0; f < (int)k->faces.size(); ++f) if (k->faces[f].side >= 0 && k->faces[f].n.y * mir.y > .9f) k->sign = f;
         if (!k->attr.empty()) {
             k->known = true;
             add(k->attr["mesh_data_name"], {}, mir, k->mesh);
@@ -115,6 +117,7 @@ struct BlockArt {
             if (paint && c.paint) own = c.paint->faces;
             else if (paint && !k.faces.empty() && P.read(c.addr + C_FACES, &list, 12) && Proc::isPtr(list.p) && list.n && list.n < 4096) { own.resize(list.n); if (!P.read(list.p, own.data(), list.n * 4)) own.clear(); }
             const u32 plain = paint ? colors[0] : classColor(c);
+            std::vector<u32> grid; if (paint && k.sign >= 0) { if (c.paint) grid = c.paint->grid; else grid = signColors(P, c.addr); if (grid.size() != 81) grid.clear(); }
             for (auto& f : k.faces) {
                 V3 n = turn(c, f.n);
                 if (f.side >= 0) {
@@ -123,6 +126,14 @@ struct BlockArt {
                 }
                 u32 col = f.slot < (int)own.size() ? own[f.slot] : plain;
                 if (u32 over = shade ? shade(c, n) : 0) col = over;
+                else if (!grid.empty() && &f - k.faces.data() == k.sign) {   // squares run along x, then z. Those of one color in a row are one piece
+                    const V3 mid{(float)f.cell.x, (float)f.cell.y, (float)f.cell.z};
+                    for (int z = 0; z < 9; ++z) for (int x = 0; x < 9;) {
+                        int e = x + 1; while (e < 9 && grid[z * 9 + e] == grid[z * 9 + x]) ++e; const float x0 = (x / 9.f - .5f) * k.mir.x, x1 = (e / 9.f - .5f) * k.mir.x, z0 = (z / 9.f - .5f) * k.mir.z, z1 = ((z + 1) / 9.f - .5f) * k.mir.z, y = .5f * k.mir.y; const u32 first = (u32)out.vb.size();
+                        for (auto& q : {V3{x0, y, z0}, V3{x0, y, z1}, V3{x1, y, z1}, V3{x1, y, z0}}) out.vb.push_back(vertex(place(c, mid + q), n, grid[z * 9 + x], (int)i)); for (u32 q : {0u, 1u, 2u, 0u, 2u, 3u}) out.ib.push_back(first + q); x = e;
+                    }
+                    continue;
+                }
                 const u32 first = (u32)out.vb.size();
                 for (auto& p : f.p) out.vb.push_back(vertex(place(c, p), n, col, (int)i));
                 for (u32 t = 2; t < f.p.size(); ++t) for (u32 q : {0u, t - 1, t}) out.ib.push_back(first + q);
@@ -146,6 +157,8 @@ struct BlockArt {
     }
     static float num(const std::string& s) { return s.empty() ? 0.f : (float)atof(s.c_str()); }
     static V3 vec(const std::string& s) { V3 v; for (int a = 0; a < 3; ++a) { const char n[] = {" xyz"[a + 1], '=', '"', 0}; size_t i = s.find(n); if (i != std::string::npos) (&v.x)[a] = (float)atof(s.c_str() + i + 3); } return v; }
+    // The 81 colors of a sign in the running game.
+    static std::vector<u32> signColors(const Proc& P, u64 comp) { struct { u64 p; u32 n; } q{}; std::vector<u32> o; if (P.read(comp + C_SIGN, &q, 12) && Proc::isPtr(q.p) && q.n == 81) { o.resize(81); if (!P.read(q.p, o.data(), 81 * 4)) o.clear(); } return o; }
     void clear() { looks.clear(); boards.clear(); files.clear(); missing = 0; }
 
 private:
@@ -187,7 +200,7 @@ private:
         const std::string id = (bd && bd->mod >= 0 ? std::to_string(bd->mod) + "|" : "") + name;
         auto it = files.find(id);
         if (it != files.end()) return it->second;
-        std::string s; if (ix) s = lib->bytes(of, name); else { std::string path = rom + "\\rom\\" + name; for (char& c : path) if (c == '/') c = '\\'; s = readFile(path); }
+        std::string s; if (local && local(name, s)) {} else if (ix) s = lib->bytes(of, name); else { std::string path = rom + "\\rom\\" + name; for (char& c : path) if (c == '/') c = '\\'; s = readFile(path); }
         auto m = read(s); if (m->v.empty()) ++missing;
         files[id] = m;
         return m;
@@ -230,33 +243,7 @@ private:
         for (u32 i : m->glass) k.glass.push_back(first + i);
     }
 
-    // Cuts a flat shape at a plane, keeps the side where dot(n, p) <= d.
-    static void clip(std::vector<V3>& s, V3 n, float d) {
-        std::vector<V3> r;
-        for (size_t i = 0; i < s.size(); ++i) {
-            const V3 a = s[i], b = s[(i + 1) % s.size()]; const float x = Dot(n, a) - d, y = Dot(n, b) - d;
-            if (x <= 1e-4f) r.push_back(a);
-            if ((x < -1e-4f && y > 1e-4f) || (x > 1e-4f && y < -1e-4f)) r.push_back(a + (b - a) * (x / (x - y)));
-        }
-        s.swap(r);
-    }
     static V3 unit(V3 v) { float l = sqrtf(Dot(v, v)); return l > 0 ? v * (1 / l) : v; }
-
-    // Hull blocks are cubes cut by one plane. The plane follows from the name of the block and the room it takes.
-    static bool slope(const Def& d, V3 mir, V3& n, float& at) {
-        int lo[3] = {99, 99, 99}, hi[3] = {-99, -99, -99};
-        for (auto& q : d.voxels) for (int a = 0; a < 3; ++a) { lo[a] = std::min(lo[a], (&q.x)[a]); hi[a] = std::max(hi[a], (&q.x)[a]); }
-        const float nx = (float)(hi[0] - lo[0] + 1), nz = (float)(hi[2] - lo[2] + 1);
-        const auto has = [&](const char* t) { return d.key.find(t) != std::string::npos; };
-        if (d.key.size() < 4 || !isdigit((u8)d.key[0]) || !isdigit((u8)d.key[1]) || d.key[2] != '_') return false;
-        // u, w and h run from 0 to 1 away from the +x, +z and -y side
-        if (has("invpyramid")) { n = {-1 / nx, 1, -1 / nz}; at = 1 + .5f - .5f / nx - .5f / nz; }   // u + w - (.5 - y) <= 1
-        else if (has("pyramid")) { n = {-1 / nx, 1, -1 / nz}; at = 1 - .5f - .5f / nx - .5f / nz; }  // u + w + (y + .5) <= 1
-        else if (has("wedge")) { n = {0, 1, -1 / nz}; at = 1 - .5f - .5f / nz; }
-        else return false;
-        n = {n.x * mir.x, n.y * mir.y, n.z * mir.z};
-        return true;
-    }
 
 public:
     struct RawSide { V3i cell; int side, turn; int m[9]; int shape; };
@@ -278,42 +265,15 @@ private:
             for (u32 i = 0; i < r.n; ++i) { RawSide q{}; if (!P.read(list[(r.head + i) % r.cap], &q, sizeof q)) q.shape = 0; all.push_back(q); }
         }
         // From a file the shape is made as it is written and flipped at the end, the game's memory has it flipped already.
-        const V3 one{1, 1, 1}, how = file ? one : mir;
-        V3 sn; float sd = 0; const bool cut = slope(d, how, sn, sd);
         for (u32 i = 0; i < all.size(); ++i) {
-            const RawSide& q = all[i];
-            if (q.shape <= 0 || q.shape > 64) continue;
+            const RawSide& q = all[i]; if (q.shape <= 0 || q.side < 0 || q.side > 5) continue;
+            const V3 mid{(float)q.cell.x, (float)q.cell.y, (float)q.cell.z}, X{(float)q.m[0], (float)q.m[1], (float)q.m[2]}, N{(float)q.m[3], (float)q.m[4], (float)q.m[5]}, Z{(float)q.m[6], (float)q.m[7], (float)q.m[8]};
+            const FaceShape* fs = nullptr; for (auto& t : kFaceShapes) if (t.id == q.shape) fs = &t; if (!fs && q.shape > 5) continue;
             Face f; f.cell = q.cell; f.slot = (int)i;
-            const V3 mid{(float)q.cell.x, (float)q.cell.y, (float)q.cell.z};
-            const bool straight = q.shape <= 5 || (q.shape >= 9 && q.shape <= 20);
-            V3 n;
-            if (straight) { if (q.side < 0 || q.side > 5) continue; (&n.x)[q.side / 2] = q.side & 1 ? -1.f : 1.f; }
-            else if (cut) n = unit(sn);
-            else { const float x = q.shape == 6 ? 0.f : -1.f; n = unit({q.m[0] * x + q.m[3] + q.m[6], q.m[1] * x + q.m[4] + q.m[7], q.m[2] * x + q.m[5] + q.m[8]}); }
-            // a square through the cell, wide enough for a slope
-            V3 a = fabsf(n.y) < .9f ? V3{0, 1, 0} : V3{0, 0, 1}, s{a.y * n.z - a.z * n.y, a.z * n.x - a.x * n.z, a.x * n.y - a.y * n.x}; s = unit(s);
-            V3 t{n.y * s.z - n.z * s.y, n.z * s.x - n.x * s.z, n.x * s.y - n.y * s.x};
-            V3 o = straight ? mid + n * .5f : cut ? mid + n * ((sd - Dot(sn, mid)) / sqrtf(Dot(sn, sn))) : mid + (q.shape == 8 ? n * .2886751f : q.shape == 7 ? n * -.2886751f : V3{});
-            const float w = straight ? .5f : 3.f;
-            f.p = {o + s * -w + t * -w, o + s * w + t * -w, o + s * w + t * w, o + s * -w + t * w};
-            if (!straight) for (int x = 0; x < 3; ++x) for (int g = -1; g <= 1; g += 2) { V3 z; (&z.x)[x] = (float)g; clip(f.p, z, g * (&mid.x)[x] + .5f); }
-            else if (cut && q.shape != 1 && q.shape != 3 && q.shape != 5) clip(f.p, sn, sd);
-            else if (q.shape == 2) half(q.side, q.m, n, mid, f.p);
-            else f.side = q.side;
-            f.n = n;
-            if (file) { auto fl = [&](V3 p) { return V3{p.x * mir.x, p.y * mir.y, p.z * mir.z}; }; for (auto& p : f.p) p = fl(p); f.n = fl(n); f.cell = {(int)(f.cell.x * mir.x), (int)(f.cell.y * mir.y), (int)(f.cell.z * mir.z)}; }
+            if (fs) { for (int j = 0; j < fs->n; ++j) f.p.push_back(mid + X * (fs->p[j][0] * .25f) + N * (fs->p[j][1] * .25f) + Z * (fs->p[j][2] * .25f)); const V3 e = f.p[1] - f.p[0], g = f.p[2] - f.p[0]; f.n = unit({e.y * g.z - e.z * g.y, e.z * g.x - e.x * g.z, e.x * g.y - e.y * g.x}); if (Dot(f.n, N) < 0) f.n = f.n * -1.f; }
+            else { for (auto& c : {V3{-.5f, .5f, -.5f}, V3{-.5f, .5f, .5f}, V3{.5f, .5f, .5f}, V3{.5f, .5f, -.5f}}) f.p.push_back(mid + X * c.x + N * c.y + Z * c.z); f.n = N; f.side = q.side; }
+            if (file) { auto fl = [&](V3 p) { return V3{p.x * mir.x, p.y * mir.y, p.z * mir.z}; }; for (auto& p : f.p) p = fl(p); f.n = fl(f.n); f.cell = {(int)(f.cell.x * mir.x), (int)(f.cell.y * mir.y), (int)(f.cell.z * mir.z)}; }
             if (f.p.size() >= 3) k.faces.push_back(f);
         }
-    }
-    // Half a square, on blocks that are not one of the hull shapes. Which half comes from the matrix, the same way the game picks its lift faces.
-    static void half(int side, const int* m, V3 n, V3 mid, std::vector<V3>& p) {
-        static const int row[6][3] = {{0, 0, -1}, {0, 0, -1}, {0, 0, -1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}};
-        static const signed char edge[6][4][3] = {   // the edges of the four quarters of each side
-            {{0, 0, -1}, {0, 1, 0}, {0, 0, 1}, {0, -1, 0}}, {{0, 0, -1}, {0, -1, 0}, {0, 0, 1}, {0, 1, 0}}, {{0, 0, -1}, {-1, 0, 0}, {0, 0, 1}, {1, 0, 0}},
-            {{0, 0, -1}, {1, 0, 0}, {0, 0, 1}, {-1, 0, 0}}, {{0, 1, 0}, {-1, 0, 0}, {0, -1, 0}, {1, 0, 0}}, {{0, -1, 0}, {-1, 0, 0}, {0, 1, 0}, {1, 0, 0}}};
-        auto along = [&](int r) { int s = 0; for (int i = 0; i < 3; ++i) s += row[side][i] * m[r * 3 + i]; return s; };
-        const int a = along(2), b = along(0), k = a == -1 ? 0 : a == 1 ? 2 : b == 1 ? 1 : 3;
-        V3 e; for (int i = 0; i < 3; ++i) (&e.x)[i] = (float)(edge[side][k][i] + edge[side][(k + 1) % 4][i]);
-        clip(p, e * -1.f, -Dot(e, mid));
     }
 };

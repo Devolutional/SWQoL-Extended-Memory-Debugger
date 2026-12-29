@@ -60,7 +60,7 @@ static void NumberEdit(const Ports& in, int word, float now) {
 }
 static void SwitchEdit(const Ports& in, u32 bit, bool now, bool composite) {
     const u32 mask = composite ? bit : 0xFF; u32 v = 0; const bool held = PortHeld(in, 0, mask, &v); const bool on = held ? (v & mask) != 0 : now;
-    if (on) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.38f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.46f, 0.27f, 1)); }
+    if (on) { ImGui::PushStyleColor(ImGuiCol_Button, ThMix(TC_BACK, TC_GOOD, .36f)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.46f, 0.27f, 1)); }
     if (held) ImGui::PushStyleColor(ImGuiCol_Text, cWarn);
     if (ImGui::Button(on ? "ON" : "off", ImVec2(ImGui::GetFontSize() * 3, 0))) PortSet(in, 0, mask, on ? 0 : bit);
     if (held) ImGui::PopStyleColor();
@@ -108,7 +108,7 @@ static void LetGoButton() {
 }
 static void ElemPanel(const Mc& m, const McElem& e, const std::function<Val(int)>& val) {
     const std::string why = MemBlocked(); const float fs = ImGui::GetFontSize();
-    if (!why.empty()) ImGui::TextColored(cDim, ME.on ? "%s" : "Tick Allow editing to change these.", why.c_str());
+    if (!why.empty()) ImGui::TextColored(cDim, ME.on ? "%s" : "Enable editing at the bottom of the window to change these.", why.c_str());
     if (!ImGui::BeginTable("ports", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) return;
     ImGui::TableSetupColumn("Port", ImGuiTableColumnFlags_WidthStretch, 1); ImGui::TableSetupColumn("Wire", ImGuiTableColumnFlags_WidthStretch, 1.8f); ImGui::TableSetupColumn("Value now", ImGuiTableColumnFlags_WidthStretch, 1.4f); ImGui::TableSetupColumn("Change", ImGuiTableColumnFlags_WidthFixed, fs * 14.5f);
     ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
@@ -172,11 +172,7 @@ static void TabMc(const Vehicle& v) {
     auto val = [&](int p) -> Val { return p >= 0 && p < (int)pv.size() ? pv[p] : Val(); };
     ImGui::SetNextItemWidth(fs * 15);
     ImGui::InputTextWithHint("##ef", "Search element, property or node", S.elemFilter, sizeof S.elemFilter);
-    ImGui::SameLine(); MemBar(false);
-    if (!gHand.pins.empty()) {
-        if (ImGui::GetItemRectMax().x + fs * 9 < ImGui::GetWindowPos().x + ImGui::GetWindowWidth()) ImGui::SameLine();
-        LetGoButton();
-    }
+    ImGui::SameLine(); EditNote();
     const McElem* sel = nullptr;
     for (auto& e : m.elems) if (e.addr == S.selElem) sel = &e;
     const float avail = ImGui::GetContentRegionAvail().y; static float share = 0.5f;

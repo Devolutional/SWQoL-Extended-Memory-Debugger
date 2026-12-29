@@ -594,7 +594,7 @@ static void TabCalls() {
     if (!CodeReady()) return;
     Objects();
     auto& m = *CU.map; const float fs = ImGui::GetFontSize(); const bool on = Tr.on();
-    ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.55f, 0.18f, 0.18f, 1) : ImVec4(cAccent.x * 0.45f, cAccent.y * 0.45f, cAccent.z * 0.45f, 1));
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? ThMix(TC_BACK, TC_BAD, .5f) : ImVec4(cAccent.x * 0.45f, cAccent.y * 0.45f, cAccent.z * 0.45f, 1));
     if (ImGui::Button(on ? "Stop recording" : "Record calls", ImVec2(fs * 8.5f, 0))) { if (on) Tr.stop(); else StartTrace(); }
     ImGui::PopStyleColor();
     Tip("Counts every call of these functions in the running game, with the object and the place it was called from. While it records, the game's function tables point at a small counter. Stopping puts them back.");

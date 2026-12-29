@@ -37,7 +37,6 @@ static void StateTable(u64 obj, const std::string& title, float height) {
     ImGui::PushID("st"); ImGui::SetNextItemWidth(fs * 7); ImGui::InputTextWithHint("##f", "Find", find, sizeof find);
     if ((int)l.size() > named) { ImGui::SameLine(); ImGui::Checkbox(Fmt("Unnamed (%d)###un", (int)l.size() - named).c_str(), &unnamed); Tip("Values found in the game's code, which gives them no name. Turn on Changing to see what each one does while the block works."); }
     ImGui::SameLine(); if (ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 6.5f) ImGui::NewLine(); ImGui::Checkbox("Changing", &moving); Tip("Only what changed in the last seconds.");
-    if (!ME.on) { MemBar(false); }
     const bool can = MemBlocked().empty(); const u64 veh = S.live.veh ? S.live.veh->bodies[0].addr : 0; const double now = ImGui::GetTime();
     static std::map<std::string, bool> decimal; const std::string cls = S.B ? S.B->cls(obj) : "";   // by hand: read this value as a decimal, or as a whole number
     static std::unordered_map<u64, std::pair<u32, double>> last; static u64 of = 0; if (of != obj) { of = obj; last.clear(); }

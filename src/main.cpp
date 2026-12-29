@@ -70,16 +70,10 @@ struct UI {
     int dataPage = -1;
 } S;
 
-enum { TAB_OVERVIEW, TAB_COMPS, TAB_NODES, TAB_MC, TAB_MAP, TAB_PROBLEMS, TAB_WATCH, TAB_MEMORY, TAB_HTTP, TAB_WORLD, TAB_NPCS, TAB_DATA, TAB_RADIOS, TAB_FLUIDS, TAB_ELECTRIC, TAB_TORQUE, TAB_CLASSES, TAB_CALLS, TAB_PLAYER, TAB_PERF, TAB_OVERLAY, TAB_FILES, TAB_MODS, TAB_MAKE };
+enum { TAB_OVERVIEW, TAB_COMPS, TAB_NODES, TAB_MC, TAB_MAP, TAB_PROBLEMS, TAB_WATCH, TAB_MEMORY, TAB_HTTP, TAB_WORLD, TAB_NPCS, TAB_DATA, TAB_RADIOS, TAB_FLUIDS, TAB_ELECTRIC, TAB_TORQUE, TAB_CLASSES, TAB_CALLS, TAB_PLAYER, TAB_PERF, TAB_OVERLAY, TAB_FILES, TAB_MODS, TAB_MAKE, TAB_THEME };
 
-static ImVec4 cAccent(0.43f, 0.69f, 1.0f, 1);  // follows the settings
+#include "theme.h"
 static ImFont *gMono = nullptr, *gHead = nullptr, *gSmall = nullptr;
-static const ImVec4 cDim(0.56f, 0.60f, 0.65f, 1), cGood(0.45f, 0.85f, 0.55f, 1), cWarn(0.98f, 0.75f, 0.30f, 1), cBad(0.98f, 0.42f, 0.42f, 1);
-static ImVec4 KindColor(int k) {  // same colors the game uses for its node types
-    static const ImVec4 c[] = {{0.95f, 0.33f, 0.33f, 1}, {0.45f, 0.85f, 0.40f, 1}, {0.80f, 0.50f, 0.95f, 1}, {0.95f, 0.65f, 0.85f, 1}, {0.35f, 0.85f, 0.80f, 1},
-                               {0.98f, 0.85f, 0.30f, 1}, {0.35f, 0.65f, 1.0f, 1}, {0.98f, 0.60f, 0.25f, 1}, {0.75f, 0.70f, 0.60f, 1}, {0.6f, 0.6f, 0.6f, 1}};
-    return c[std::min(k, 9)];
-}
 
 static bool Has(const std::string& s, const char* f) {
     if (!*f) return true;
@@ -449,9 +443,9 @@ static void TabComps(const Vehicle& v) {
 }
 
 // Changing values, further down (memui.h, mcui.h)
-static bool EditOn(); static void MemBar(bool table); static void SlotEdit(const Slot& s, const Val& now); static void LetGoButton(); static bool AnyHeld(); static void StateButton(u64 obj, const std::string& title);
+static bool EditOn(); static void EditNote(); static void SlotEdit(const Slot& s, const Val& now); static void LetGoButton(); static bool AnyHeld(); static void StateButton(u64 obj, const std::string& title);
 static void TabNodes(const Vehicle& v) {
-    MemBar(false); if (AnyHeld()) { ImGui::SameLine(); LetGoButton(); }
+    EditNote();
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 17);
     ImGui::InputTextWithHint("##sf", "Search block or node label", S.slotFilter, sizeof S.slotFilter);
     ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
@@ -601,7 +595,7 @@ static void TabMap(const Vehicle& v) {
     ImGui::InvisibleButton("map", sz, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
     bool hov = ImGui::IsItemHovered();
     auto* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), IM_COL32(14, 17, 22, 255), 4);
+    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), Th(TC_VIEW), 4);
     if (!M.w) return;
     if (S.mapZoom <= 0) {
         S.mapZoom = std::min(40.f, std::min(sz.x / (M.w + 2), sz.y / (M.h + 2)));
@@ -764,8 +758,7 @@ static void TabMemory() {
         ImGui::SameLine(); if (ImGui::Button("Main body")) go(v->bodies[0].addr);
         ImGui::SameLine(); ImGui::BeginDisabled(!S.selComp); if (ImGui::Button("Selected block")) go(S.selComp); ImGui::EndDisabled();
     }
-    if (!ME.on) { ImGui::SameLine(0, ImGui::GetFontSize()); if (ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 8) ImGui::NewLine(); }
-    MemBar(true);
+    EditNote();
     u64 a = strtoull(S.memAddr, nullptr, 16) & ~7ull;
     if (!S.proc || !a) { ImGui::TextColored(cDim, "Select a vehicle, use the Memory button on any object, or type an address."); return; }
     std::vector<u8> d(S.memSize);
@@ -1273,6 +1266,7 @@ static void Inspector(const Vehicle& v) {
 #include "luaedit.h"
 #include "openui.h"
 #include "modsui.h"
+#include "studio.h"
 #include "saveui.h"
 static void VehicleEdit(const Vehicle& v) { if (BuildOpen()) { Toast("A file is open in the block editor. Close it first."); BuildShow(); } else BuildFrom(v); }
 static void VehicleOnMap(const Vehicle& v) { if (gWorld) for (auto& k : gWorld->vehs) if (k.id == v.id) { ShowOnMap(SEL_VEH, k.addr, k.pos); return; } Toast("It is not in the world's list"); }
@@ -1282,6 +1276,7 @@ static void BuildShow() { BU.show = true; gMap3.forget(); MU.shown.clear(); }
 #include "hints.h"
 #include "shell.h"
 #include "mcmakeui.h"
+#include "themeui.h"
 static bool SidePanelOn() { return PF.inspector; }  // the Memory page always has something to show there
 
 // ---------------------------------------------------------------- frame
@@ -1331,6 +1326,7 @@ static void Frame() {
         case TAB_MAKE: TabMake(); break;
         case TAB_FILES: TabFiles(); break;
         case TAB_MODS: TabMods(); break;
+        case TAB_THEME: TabTheme(); break;
         case TAB_WATCH: TabWatch(); break;
         case TAB_MEMORY: TabMemory(); break;
         case TAB_HTTP: TabHttp(); break;
@@ -1348,7 +1344,7 @@ static void Frame() {
     ImGui::EndChild();
     if (inspector) {
         ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ThV(TC_PANEL));
         ImGui::BeginChild("insp", ImVec2(0, 0), ImGuiChildFlags_Borders);
         ImGui::PopStyleColor();
         if (gPage == TAB_MEMORY && MemSide()) {} else if (v) { EditScope copy(ED_COPY); Inspector(*v); } else ImGui::TextColored(cDim, "No block selected");
@@ -1365,8 +1361,8 @@ static void Frame() {
         ImVec2 sz = ImGui::CalcTextSize(S.toast.c_str());
         ImVec2 p(vp->WorkPos.x + side + (vp->WorkSize.x - side - sz.x) / 2, vp->WorkPos.y + vp->WorkSize.y - foot - fs * 3);
         auto* d = ImGui::GetForegroundDrawList();
-        d->AddRectFilled(ImVec2(p.x - 16, p.y - 10), ImVec2(p.x + sz.x + 16, p.y + sz.y + 10), IM_COL32(44, 49, 57, 250), 7);
-        d->AddText(p, IM_COL32(232, 236, 241, 255), S.toast.c_str());
+        d->AddRectFilled(ImVec2(p.x - 16, p.y - 10), ImVec2(p.x + sz.x + 16, p.y + sz.y + 10), ThMixU(TC_POPUP, TC_TEXT, .08f, 250), 7);
+        d->AddText(p, Th(TC_TEXT), S.toast.c_str());
     }
     ImGui::End();
 }
@@ -1427,7 +1423,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     io.IniFilename = nullptr; io.ConfigDragClickToInputText = true;   // a click on any number starts typing
     GImGui->TestEngineHookItems = true; GSwItemHook = HintItem;
     gDpi = scale;
-    LoadPrefs(); UpdateStart();
+    LoadPrefs(); ThemeLoad(); UpdateStart();
     Fonts(gDpi * PF.scale / 100); Theme(gDpi * PF.scale / 100);
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(gDev, gCtx);
@@ -1445,7 +1441,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
         gPageNow = gPage; Frame(); HintShow();
         ImGui::Render();
-        const float bg[4] = {0.059f, 0.067f, 0.078f, 1};
+        const ImVec4 bc = ThV(TC_BACK); const float bg[4] = {bc.x, bc.y, bc.z, 1};
         gCtx->OMSetRenderTargets(1, &gRtv, nullptr); gCtx->ClearRenderTargetView(gRtv, bg);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
         gSwap->Present(1, 0);

@@ -2,6 +2,7 @@
 // (---@class, ---@field, ---@param, ---@return, ---@type, ---@generic, ---@alias) and works out the rest from the code.
 // Everything is read anew after each change; the game's functions, LifeBoatAPI and a project of some thousand lines take a few milliseconds.
 #pragma once
+#include "mclib.h"
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -32,7 +33,7 @@ struct Ty { TyK k = Y_NONE; std::string name; Node* node = nullptr; Node* more =
 struct Use { std::string name; int pos, file; Scope* scope; std::vector<std::pair<std::string, int>> path; bool call; };
 struct Alias { std::string text; std::vector<std::pair<std::string, std::string>> values; };
 struct Cls { std::vector<std::string> bases; Node* fields = nullptr; std::vector<Node*> tables; std::string text; int file = -1, pos = -1, line = 0; };
-struct File { std::string name, text; bool fixed = false, seen = true; std::vector<Token> tok; std::vector<Doc> docs; std::vector<int> pair; Scope* top = nullptr; std::map<int, Func*> funcs; std::map<int, Node*> tables; std::vector<std::pair<std::string, int>> requires_; std::vector<Scope*> scopes; };
+struct File { std::string name, text; bool fixed = false, seen = true; std::vector<Token> tok; std::vector<Doc> docs; std::vector<int> pair; Scope* top = nullptr; std::map<int, Func*> funcs; std::map<int, Node*> tables; std::vector<std::pair<std::string, int>> requires_; std::vector<Expr> gives; std::vector<Scope*> scopes; };
 struct Item { std::string label, insert, detail, text, need; Kind kind = K_VAR; int score = 0; };
 struct Note { int file, pos, end, line, level; std::string text, fix, with; int fixA = 0, fixB = 0; };   // level: 2 stops the script, 1 most likely wrong, 0 a hint. fix: words for the button
 
@@ -148,11 +149,12 @@ struct World {
     void assign(const std::vector<Node*>& n, const std::vector<Node*>& own, const Doc* d) {   // at the first value
         for (size_t i = 0;; ++i) { const int k = P; if (i < n.size() && n[i]) { value(n[i], i ? nullptr : d, own[i]); if (P == k) break; } else expr(); if (!is(",")) { for (size_t q = i + 1; q < n.size(); ++q) if (n[q]) n[q]->exprs.push_back({fi, k, (int)(q - i), C}); break; } ++P; }
     }
+    void loads(int k) { if (str(*F, k) != "require") return; ++k; if (F->text[F->tok[k].a] == '(') ++k; if (F->tok[k].t == T_STR && C == F->top) { const std::string q = str(*F, k); if (q.size() > 2) F->requires_.push_back({q.substr(1, q.size() - 2), F->tok[k].a}); } }   // local V = require("file")
     void statement() {
         const int s = P; const Doc* d = doc(P); if (eat(";")) return; if (is("::")) { ++P; if (F->tok[P].t == T_NAME) ++P; eat("::"); return; } if (eat("break")) return; if (eat("goto")) { if (F->tok[P].t == T_NAME) ++P; return; }
         if (eat("do")) { inner("end"); return; } if (eat("while")) { expr(); eat("do"); inner("end"); return; } if (eat("repeat")) { Scope* old = C; C = push(C); block(); if (eat("until")) expr(); pop(old); return; }
         if (eat("if")) { expr(); eat("then"); inner(nullptr); while (is("elseif") || is("else")) { if (eat("elseif")) { expr(); eat("then"); } else ++P; inner(nullptr); } eat("end"); return; }
-        if (eat("return")) { std::vector<int> at; if (!eof() && !is("end") && !is(";") && !is("else") && !is("elseif") && !is("until")) exprs(&at); eat(";"); if (!fstack.empty()) for (size_t i = 0; i < at.size(); ++i) fstack.back()->returns.push_back({fi, at[i], (int)i, C}); return; }
+        if (eat("return")) { std::vector<int> at; if (!eof() && !is("end") && !is(";") && !is("else") && !is("elseif") && !is("until")) exprs(&at); eat(";"); if (!fstack.empty()) for (size_t i = 0; i < at.size(); ++i) fstack.back()->returns.push_back({fi, at[i], (int)i, C}); else if (!at.empty() && F->gives.empty()) F->gives.push_back({fi, at[0], 0, C}); return; }
         if (eat("for")) {
             std::vector<int> v; while (F->tok[P].t == T_NAME) { v.push_back(P++); if (!eat(",")) break; } Scope* old = C; if (eat("=")) { exprs(); eat("do"); C = push(C); for (int k : v) { Node* n = local(k); n->type = "number"; } } else { eat("in"); const int at = P; exprs(); eat("do"); C = push(C); int i = 0; for (int k : v) { Node* n = local(k); n->loop = {fi, at, i++, old}; } } for (auto* n : C->names) n->from = C->a; block(); eat("end"); pop(old); return;
         }
@@ -162,14 +164,14 @@ struct World {
         }
         if (eat("local")) {
             if (eat("function")) { if (F->tok[P].t != T_NAME) return; Node* n = local(P++); dress(n, d); n->fn = body(n, d, false, nullptr); return; }
-            std::vector<int> v; while (F->tok[P].t == T_NAME) { v.push_back(P++); if (is("<")) { while (!eof() && !is(">")) ++P; eat(">"); } if (!eat(",")) break; } std::vector<Node*> n; const bool has = eat("="); for (int k : v) { Node* q = mk(str(*F, k)); q->local = true; place(q, k); n.push_back(q); } if (!n.empty()) dress(n[0], d); if (has) assign(n, n, d); for (auto* q : n) { q->from = F->tok[P > 0 ? P - 1 : 0].b; C->names.push_back(q); } return;
+            std::vector<int> v; while (F->tok[P].t == T_NAME) { v.push_back(P++); if (is("<")) { while (!eof() && !is(">")) ++P; eat(">"); } if (!eat(",")) break; } std::vector<Node*> n; const bool has = eat("="); for (int k : v) { Node* q = mk(str(*F, k)); q->local = true; place(q, k); n.push_back(q); } if (!n.empty()) dress(n[0], d); if (has) { const int at = P; assign(n, n, d); loads(at); } for (auto* q : n) { q->from = F->tok[P > 0 ? P - 1 : 0].b; C->names.push_back(q); } return;
         }
         // an assignment or a call
         std::vector<std::pair<int, int>> left; if (F->tok[P].t != T_NAME && !is("(")) { if (F->tok[P].t == T_OP || F->tok[P].t == T_NUM || F->tok[P].t == T_STR || F->tok[P].t == T_KEY) ++P; return; }
         const size_t had = uses.size(); for (;;) { const int a = P; primary(); left.push_back({a, P}); if (!eat(",")) break; if (F->tok[P].t != T_NAME) break; }
         if (!is("=")) { if (left.size() == 1 && is("(")) suffix(); if (str(*F, s) == "require") for (int k = s + 1; k < P; ++k) if (F->tok[k].t == T_STR) { const std::string q = str(*F, k); if (q.size() > 2) F->requires_.push_back({q.substr(1, q.size() - 2), F->tok[k].a}); break; } return; }
         ++P; for (size_t i = had; i < uses.size();) { bool plain = false; for (auto& l : left) if (F->tok[l.first].a == uses[i].pos && l.second == l.first + 1) plain = true; if (plain) uses.erase(uses.begin() + i); else ++i; }
-        std::vector<Node*> n, own; for (auto& l : left) { Node* q = target(l.first, l.second, d, false); n.push_back(q); own.push_back(q && q->up != G ? q->up : q); } if (n[0]) dress(n[0], d); assign(n, own, d);
+        std::vector<Node*> n, own; for (auto& l : left) { Node* q = target(l.first, l.second, d, false); n.push_back(q); own.push_back(q && q->up != G ? q->up : q); } if (n[0]) dress(n[0], d); { const int at = P; assign(n, own, d); loads(at); }
     }
     int add(const std::string& name, const std::string& text, bool fixed) {
         files.emplace_back(); File& f = files.back(); f.name = name; f.text = text; f.fixed = fixed; F = &f; fi = (int)files.size() - 1; if (!G) { G = mk(""); G->table = true; } split(f);
@@ -213,6 +215,9 @@ struct World {
         Ty t; if (hops > 60 || k < 0) return t; ++hops; const File& f = files[file]; auto op = [&](int i) { return f.tok[i].t == T_STR || f.tok[i].t == T_EOF ? std::string() : str(f, i); }; Node* at = nullptr; std::string u = op(k); bool neg = false; TyK un = Y_NONE; while (k < stop && (u == "not" || u == "-" || u == "#" || u == "~")) { un = u == "not" ? Y_BOOL : Y_NUM; neg = true; u = op(++k); }
         const Token& x = f.tok[k]; if (k >= stop) { --hops; return t; }
         if (x.t == T_NUM) { t.k = Y_NUM; t.name = f.text.find_first_of(".eExX", x.a) < (size_t)x.b ? "number" : "integer"; ++k; } else if (x.t == T_STR) { t.k = Y_STR; ++k; } else if (u == "true" || u == "false") { t.k = Y_BOOL; ++k; } else if (u == "nil") { t.k = Y_NIL; ++k; }
+        else if (u == "require" && x.t == T_NAME) {   // what the file gives back
+            int q = k + 1; const bool b = f.text[f.tok[q].a] == '('; if (b) ++q; std::string m = f.tok[q].t == T_STR ? str(f, q) : ""; if (m.size() > 2) { m = mc::ModuleName(m.substr(1, m.size() - 2)); for (auto& g : files) if (g.name == m && !g.gives.empty()) { t = eval(g.gives[0].file, g.gives[0].tok, 0, g.gives[0].scope); break; } if (t.k == Y_NONE) t.k = Y_ANY; } k = b && f.pair[k + 1] > 0 ? f.pair[k + 1] + 1 : q + 1;
+        }
         else if (u == "function") { auto i = f.funcs.find(k); t.k = Y_FN; if (i != f.funcs.end()) { t.fn = i->second; k = t.fn->end + 1; } else ++k; }
         else if (u == "{") { auto i = f.tables.find(k); t.k = Y_TAB; if (i != f.tables.end()) { t.node = i->second; for (auto& e : t.node->exprs) if (e.file <= -2) { Ty q = eval(-2 - e.file, e.tok, 0, e.scope); if (q.k != Y_NONE) { t.item = std::make_shared<Ty>(q); break; } } } k = f.pair[k] > 0 ? f.pair[k] + 1 : (int)f.tok.size() - 1; }
         else if (u == "(") { t = eval(file, k + 1, 0, sc); k = f.pair[k] > 0 ? f.pair[k] + 1 : (int)f.tok.size() - 1; }

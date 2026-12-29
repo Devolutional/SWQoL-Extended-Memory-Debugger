@@ -9,7 +9,7 @@ static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WP
     if (!S.proc || !S.B) return;
     const Proc& P = *S.proc; const float fs = ImGui::GetFontSize(); gNpcTools.find(P);
     const std::string why = MemBlocked(); const bool guest = W.guest > 0;
-    if (!why.empty() && !(ME.on && W.guest == 1)) ImGui::TextColored(cDim, ME.on ? "%s" : "Tick Allow editing to change these.", why.c_str());
+    if (!why.empty() && !(ME.on && W.guest == 1)) ImGui::TextColored(cDim, ME.on ? "%s" : "Enable editing at the bottom of the window to change these.", why.c_str());
     // straight from the game, so a change shows at once
     const u64 at = listed.addr, id = at + WL::O_ID;
     if (P.rd<u32>(id) != listed.id) { ImGui::TextColored(cDim, player ? "This character is gone." : "This NPC is gone."); return; }
@@ -115,7 +115,7 @@ static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WP
         { int t = P.rd<int>(at + WL::O_TEAM); ImGui::SetNextItemWidth(fs * 5); if (ImGui::InputInt("##v", &t, 1, 1)) MemSetT(at + WL::O_TEAM, MT_I32, std::max(0, std::min(31, t)), who + " team", 0, id, held(at + WL::O_TEAM)); if (you.ok) { ImGui::SameLine(); ImGui::TextColored(cDim, "you are on team %d", you.team); } keep(at + WL::O_TEAM, MT_I32, 4, who + " team"); }
         ImGui::PopID();
         if (!player) { ImGui::PushID("hostile"); row("Attacks teams", "Every team it is hostile to. The same as server.setAICharacterTargetTeam.");
-        { u32 h = P.rd<u32>(at + WL::O_HOSTILE), was = h; for (int i = 0; i < 8; ++i) { if (i) ImGui::SameLine(0, 3); bool on = h >> i & 1; ImGui::PushID(i); if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 1)); if (ImGui::Button(Fmt("%d", i).c_str(), ImVec2(fs * 1.7f, 0))) h ^= 1u << i; if (on) ImGui::PopStyleColor(); ImGui::PopID(); }
+        { u32 h = P.rd<u32>(at + WL::O_HOSTILE), was = h; for (int i = 0; i < 8; ++i) { if (i) ImGui::SameLine(0, 3); bool on = h >> i & 1; ImGui::PushID(i); if (on) ImGui::PushStyleColor(ImGuiCol_Button, ThMix(TC_BACK, TC_BAD, .5f)); if (ImGui::Button(Fmt("%d", i).c_str(), ImVec2(fs * 1.7f, 0))) h ^= 1u << i; if (on) ImGui::PopStyleColor(); ImGui::PopID(); }
           if (h >> 8) { ImGui::SameLine(); ImGui::TextColored(cDim, "and higher ones"); }
           if (h != was) MemSetT(at + WL::O_HOSTILE, MT_I32, h, who + " attacks teams", 0, id, held(at + WL::O_HOSTILE)); keep(at + WL::O_HOSTILE, MT_I32, 4, who + " attacks teams"); }
         ImGui::PopID(); }

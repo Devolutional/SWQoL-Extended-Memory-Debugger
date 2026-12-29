@@ -180,7 +180,7 @@ static float FloatCorner(const Vehicle& v, std::shared_ptr<const Vehicle> file, 
     rows.push_back({FL.dry && !file ? "Weighs, dry" : file ? "Weighs, no fluids" : "Weighs", Fmt("%.0f", f.weighs)}); rows.push_back({"Hull carries", Fmt("%.0f", f.carries)}); rows.push_back({f.floats ? "Can still take" : "Too heavy by", Fmt("%.0f", fabsf(f.carries - f.weighs))});
     if (f.floats) { rows.push_back({"In the water", Fmt("%.2f m deep", (f.line - f.low) * .25f)}); rows.push_back({"Hull under water", Fmt("%.0f %%", f.under * 100)}); } if (FL.apart) rows.push_back({"Not counted", Fmt("%d loose bod%s", FL.apart, FL.apart == 1 ? "y" : "ies")});
     float a = 0, b = 0; for (auto& r : rows) { a = std::max(a, ImGui::CalcTextSize(r.first).x); b = std::max(b, ImGui::CalcTextSize(r.second.c_str()).x); } const float w = std::max(a + b + fs * 2, ImGui::CalcTextSize(head.c_str()).x + fs * 2.4f), all = h * (rows.size() + 1) + fs * .7f; const ImVec2 p(corner.x - w - 8, corner.y + 8);
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + all), IM_COL32(12, 15, 20, 205), 6); dl->AddRectFilled(p, ImVec2(p.x + 4, p.y + all), c, 2); const ImVec2 m(p.x + fs * .7f, p.y + fs * .45f);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + all), Th(TC_VIEW, 215), 6); dl->AddRectFilled(p, ImVec2(p.x + 4, p.y + all), c, 2); const ImVec2 m(p.x + fs * .7f, p.y + fs * .45f);
     if (good) { const ImVec2 q[3] = {{m.x, m.y + fs * .5f}, {m.x + fs * .3f, m.y + fs * .8f}, {m.x + fs * .85f, m.y + fs * .15f}}; dl->AddPolyline(q, 3, c, 0, 2.4f); } else { dl->AddLine({m.x, m.y + fs * .15f}, {m.x + fs * .7f, m.y + fs * .85f}, c, 2.4f); dl->AddLine({m.x + fs * .7f, m.y + fs * .15f}, {m.x, m.y + fs * .85f}, c, 2.4f); }
     dl->AddText(ImVec2(p.x + fs * 1.8f, p.y + fs * .35f), c, head.c_str()); float y = p.y + fs * .35f + h; for (auto& r : rows) { dl->AddText(ImVec2(p.x + fs * .7f, y), ImGui::GetColorU32(cDim), r.first); dl->AddText(ImVec2(p.x + fs * 1.4f + a, y), ImGui::GetColorU32(ImGuiCol_Text), r.second.c_str()); y += h; }
     return all + 8;
@@ -380,7 +380,7 @@ static void TabMap3D(const Vehicle& v) {
     std::string over;
     if (RV.on && S.proc) {
         const V3i lo = gMap3.lo, hi = gMap3.hi; const float reach = std::max(12.f, sqrtf(float((hi.x - lo.x) * (hi.x - lo.x) + (hi.y - lo.y) * (hi.y - lo.y) + (hi.z - lo.z) * (hi.z - lo.z)))) * RV.length; std::vector<ImVec4> used;
-        auto say = [&](V3 at, ImU32 col, const std::string& t) { const V3 e = cam.view(at); if (e.z < nz) return; ImVec2 q = flat(e); const ImVec2 z = ImGui::CalcTextSize(t.c_str()); q.x = std::max(p0.x + 6, std::min(p1.x - z.x - 6, q.x - z.x / 2)); q.y = std::max(p0.y + 4, std::min(p1.y - z.y - 4, q.y)); for (auto& u : used) if (q.x < u.z && q.x + z.x > u.x && q.y < u.w && q.y + z.y > u.y) q.y = u.w + 2; used.push_back(ImVec4(q.x, q.y, q.x + z.x, q.y + z.y)); dl->AddRectFilled(ImVec2(q.x - 4, q.y - 1), ImVec2(q.x + z.x + 4, q.y + z.y + 1), IM_COL32(10, 13, 18, 200), 3); dl->AddText(q, col, t.c_str()); };
+        auto say = [&](V3 at, ImU32 col, const std::string& t) { const V3 e = cam.view(at); if (e.z < nz) return; ImVec2 q = flat(e); const ImVec2 z = ImGui::CalcTextSize(t.c_str()); q.x = std::max(p0.x + 6, std::min(p1.x - z.x - 6, q.x - z.x / 2)); q.y = std::max(p0.y + 4, std::min(p1.y - z.y - 4, q.y)); for (auto& u : used) if (q.x < u.z && q.x + z.x > u.x && q.y < u.w && q.y + z.y > u.y) q.y = u.w + 2; used.push_back(ImVec4(q.x, q.y, q.x + z.x, q.y + z.y)); dl->AddRectFilled(ImVec2(q.x - 4, q.y - 1), ImVec2(q.x + z.x + 4, q.y + z.y + 1), Th(TC_VIEW, 205), 3); dl->AddText(q, col, t.c_str()); };
         const auto all = RadarBeams(*S.proc, v); if (!all.empty()) ReadRadars();
         for (auto& r : all) {
             if ((RV.active && !r.on) || (S.map3Body >= 0 && r.body != S.map3Body)) continue; const bool hot = v.comps[r.comp].addr == S.selComp; const float far_ = std::min(reach, r.range * 4); const ImU32 c = r.on ? IM_COL32(90, 230, 150, hot ? 240 : 170) : IM_COL32(150, 158, 168, 130);
@@ -428,7 +428,7 @@ static void TabMap3D(const Vehicle& v) {
                 const ImVec2 q = flat(e); dl->AddCircleFilled(q, 7, IM_COL32(0, 0, 0, 190)); dl->AddCircleFilled(q, 5, col); ImVec2 t(q.x + 11, q.y - fs * .6f), ts = ImGui::CalcTextSize(text);
                 for (auto& u : used) if (t.x < u.z && t.x + ts.x > u.x && t.y < u.w && t.y + ts.y > u.y) t.y = u.w + 2;
                 used.push_back(ImVec4(t.x, t.y, t.x + ts.x, t.y + ts.y));
-                dl->AddRectFilled(ImVec2(t.x - 3, t.y - 1), ImVec2(t.x + ts.x + 3, t.y + ts.y + 1), IM_COL32(10, 13, 18, 200), 3); dl->AddText(t, col, text);
+                dl->AddRectFilled(ImVec2(t.x - 3, t.y - 1), ImVec2(t.x + ts.x + 3, t.y + ts.y + 1), Th(TC_VIEW, 205), 3); dl->AddText(t, col, text);
             };
             if (MU.points) { mark(f.com, IM_COL32(250, 215, 70, 255), "Center of mass"); if (now.a.hasCenter) mark(now.a.center, kLift, "Center of lift"); if (now.thrust > 1) mark(now.thrustAt, kPush, "Center of thrust"); }
             if (MU.bodies || !MU.body.empty()) { const auto all = BodySums(v, now); for (int i = 0; i < (int)all.size() && i < 60; ++i) if (auto& b = all[i]; b.dry > 0 && (MU.bodies || MU.body.count(i))) {

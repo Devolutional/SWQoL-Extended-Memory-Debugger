@@ -89,12 +89,13 @@ static struct {
     u64 popAddr = 0; int popOff = 0, popType = MT_F32; char popText[512] = ""; bool popHold = false, popOpen = false, popFill = false; std::string popErr;
 } ME;
 
-static void MemClose() { gPost.clear(); gHand.close(S.proc.get()); if (ME.h) CloseHandle(ME.h); ME.h = nullptr; ME.on = false; W.guard = false; ME.cell = 0; for (auto& e : ME.done) e.hold = false; }
+static bool gEditWant = false;   // the switch in the bottom bar. It stays on when the game restarts
+static void MemClose() { gEditWant = false; gPost.clear(); gHand.close(S.proc.get()); if (ME.h) CloseHandle(ME.h); ME.h = nullptr; ME.on = false; W.guard = false; ME.cell = 0; for (auto& e : ME.done) e.hold = false; }
 static std::string MemOpen() {
     if (!S.proc) return "The game is not running";
     ME.h = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION, FALSE, S.proc->pid);
     if (!ME.h) return GetLastError() == ERROR_ACCESS_DENIED ? "Access denied. Run this tool as administrator" : Fmt("Could not open the game for writing, error %lu", GetLastError());
-    ME.pid = S.proc->pid; ME.on = true; W.guest = -1; W.guard = true;
+    ME.pid = S.proc->pid; ME.on = gEditWant = true; W.guest = -1; W.guard = true;
     return "";
 }
 // Why nothing can be written right now, or empty.
@@ -185,8 +186,8 @@ static bool MemStillThere(const MemEdit& e) {
 static std::string SpawnTick(); static std::string PostTick(); static std::string OpenTick();
 // Once per frame, on every tab.
 static void MemHold() {
-    if (!ME.on) return;
-    if (!S.proc || S.proc->pid != ME.pid) { MemClose(); ME.done.clear(); return; }
+    if (!ME.on) { if (gEditWant && S.proc) { const std::string e = MemOpen(); if (!e.empty()) { gEditWant = false; Toast(e); } } return; }
+    if (!S.proc || S.proc->pid != ME.pid) { MemClose(); ME.done.clear(); gEditWant = true; return; }
     { EditScope copy(ED_COPY); if (!MemBlocked().empty()) return; }
     { static double at = 0; if (ImGui::GetTime() - at > 0.5) { at = ImGui::GetTime(); if (int n = gHand.tidy(*S.proc)) Toast(Fmt("Let go of %d input%s: the vehicle is gone", n, n == 1 ? "" : "s")); } }
     { std::string r = gHand.poll(*S.proc); if (!r.empty()) Toast(r); }
@@ -203,23 +204,25 @@ static void MemUndo(size_t i) {
     ME.done.erase(ME.done.begin() + i);
 }
 
-static void ServerButton();
-static void MemBar(bool table) {
-    bool on = ME.on;
-    if (ImGui::Checkbox("Allow editing", &on)) { if (on) { std::string e = MemOpen(); if (!e.empty()) Toast(e); } else MemClose(); }
-    Tip(table ? "Writes to the running game. Double-click a value to change it, or right-click a row for other types. A wrong value can crash the game or break the vehicle, so save first. On somebody else's server: vehicles change only on your PC, everything else needs admin rights there." : "Changes the running game. Unticking it lets go of everything that is held. Save first. On somebody else's server: vehicles change only on your PC, everything else needs admin rights there.");
-    if (!ME.on) return;
-    ImGui::SameLine();
-    std::string why = MemBlocked();
+static void ServerButton(); static void LetGoButton();
+// What a page says about editing here: nothing, unless it works differently than expected. The switch itself is in the bottom bar.
+static void EditNote() {
+    const bool line = ImGui::GetCurrentWindow()->DC.IsSameLine; const std::string why = ME.on ? MemBlocked() : "";
+    if (!ME.on || (why.empty() && W.guest <= 0)) { if (line) ImGui::NewLine(); return; }
     if (!why.empty()) { ImGui::TextColored(W.guest == 1 ? cBad : cWarn, "%s", why.c_str()); return; }
-    if (W.guest > 0) { ImGui::TextColored(cWarn, "%s", gEdit == ED_COPY ? "Only on your PC" : W.own.pid ? "Your server" : "Guest"); Tip(gEdit == ED_COPY ? "The server has the real vehicles. What you change here changes the copy on this PC: what you see and hear, and what your screens and microcontrollers show. The server's next update of a value puts it back." : "What the game can pass on goes to the server: time, weather, settings, health, items and your position. The rest changes on your PC only."); if (W.own.pid) ServerButton(); ImGui::SameLine(); }
-    int held = 0; for (auto& e : ME.done) held += e.hold;
-    ImGui::BeginDisabled(ME.done.empty());
-    if (ImGui::Button("Undo")) MemUndo(ME.done.size() - 1);
-    Tip("Puts the previous value back.");
-    ImGui::SameLine();
-    if (ImGui::Button(Fmt("Changes (%d)%s###chg", (int)ME.done.size(), held ? Fmt(", %d held", held).c_str() : "").c_str())) ImGui::OpenPopup("changes");
-    ImGui::EndDisabled();
+    ImGui::TextColored(cWarn, "%s", gEdit == ED_COPY ? "Only on your PC" : W.own.pid ? "Your server" : "Guest"); Tip(gEdit == ED_COPY ? "The server has the real vehicles. What you change here changes the copy on this PC: what you see and hear, and what your screens and microcontrollers show. The server's next update of a value puts it back." : "What the game can pass on goes to the server: time, weather, settings, health, items and your position. The rest changes on your PC only."); if (W.own.pid) ServerButton();
+}
+static void EditSwitch() { if (gEditWant) { MemClose(); return; } gEditWant = true; if (!S.proc) return; const std::string e = MemOpen(); if (!e.empty()) { gEditWant = false; Toast(e); } }
+// The switch for the whole window, in the bottom bar. Returns its width when only asked for that.
+static float EditBar(bool measure = false) {
+    const float fs = ImGui::GetFontSize(), gap = fs * .3f; int held = 0; for (auto& e : ME.done) held += e.hold;
+    const std::string chg = Fmt("Changes (%d)%s", (int)ME.done.size(), held ? Fmt(", %d held", held).c_str() : ""); const float wChg = ME.done.empty() ? 0 : ImGui::CalcTextSize(chg.c_str()).x + fs, wGo = gHand.pins.empty() ? 0 : ImGui::CalcTextSize(Fmt("Let go of all (%d)", (int)gHand.pins.size()).c_str()).x + fs, wSw = fs * 7.6f;
+    const float all = wSw + (wChg ? wChg + fs * 3 + gap * 2 : 0) + (wGo ? wGo + gap : 0); if (measure) return all;
+    if (wGo) { LetGoButton(); ImGui::SameLine(0, gap); }
+    if (wChg) {
+        if (ImGui::Button("Undo", ImVec2(fs * 3, 0))) MemUndo(ME.done.size() - 1); Tip("Puts the previous value back."); ImGui::SameLine(0, gap);
+        if (ImGui::Button((chg + "###chg").c_str(), ImVec2(wChg, 0))) ImGui::OpenPopup("changes"); ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMin().y - fs * .5f), ImGuiCond_Always, ImVec2(1, 1));
+    }
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(ImGui::GetFontSize() * 52, ImGui::GetFontSize() * 26));
     if (ImGui::BeginPopup("changes")) {
         int undo = -1;
@@ -243,6 +246,13 @@ static void MemBar(bool table) {
         if (ME.done.empty()) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+    if (wChg) ImGui::SameLine(0, gap);
+    const bool on = gEditWant, waits = on && !MemBlocked().empty(); const ImVec4 c = waits ? cWarn : cGood;
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(c.x, c.y, c.z, .22f) : ImGui::GetStyleColorVec4(ImGuiCol_FrameBg)); ImGui::PushStyleColor(ImGuiCol_Text, on ? c : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    if (ImGui::Button(on ? "Editing is on###edit" : "Enable editing###edit", ImVec2(wSw, 0)) || ImGui::IsKeyPressed(ImGuiKey_F2, false)) EditSwitch();
+    ImGui::PopStyleColor(2);
+    Tip("F2. Lets every page change the running game. Switching it off lets go of everything that is held.%s%s\n\nA wrong value can crash the game or break the vehicle, so save first. On somebody else's server vehicles change only on your PC, everything else needs admin rights there.", waits ? "\n\nNot yet: " : "", waits ? S.proc ? MemBlocked().c_str() : "the game is not running" : "");
+    return all;
 }
 // One value in the table. Double-click to type over it.
 static void MemCell(u64 a, int type, const u8* b, const std::string& shown, bool dim, float width) {
@@ -273,7 +283,7 @@ static void MemPopup() {
     if (!ImGui::BeginPopup("memrow")) return;
     u64 a = ME.popAddr + ME.popOff;
     if (ImGui::MenuItem("Copy address")) ImGui::SetClipboardText(HexA(ME.popAddr).c_str());
-    if (!ME.on) { ImGui::TextDisabled("Tick \"Allow editing\" to change it"); ImGui::EndPopup(); return; }
+    if (!ME.on) { ImGui::TextDisabled("Enable editing at the bottom of the window to change it"); ImGui::EndPopup(); return; }
     ImGui::Separator();
     const float fs = ImGui::GetFontSize();
     ImGui::SetNextItemWidth(fs * 11);

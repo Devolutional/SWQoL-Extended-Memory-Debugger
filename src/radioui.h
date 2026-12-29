@@ -157,7 +157,7 @@ static void TabRadios() {
     ImGui::SameLine(); if (ImGui::Button("Save CSV")) SaveFile("radios-" + Stamp() + ".csv", RadiosCsv(w));
     Tip("Every radio with all 32 numbers and 32 on/off channels it sends and receives.");
     ImGui::SameLine(); YouPicker(w, y);
-    { EditScope copy(ED_COPY); MemBar(false); } if (AnyHeld()) { ImGui::SameLine(); LetGoButton(); }
+    { EditScope copy(ED_COPY); EditNote(); }
     ImGui::TextColored(cDim, "%d radios: %d transmitting, %d receiving, %d listening without a signal, %d without power%s", (int)w.radios.size(), cnt[RS_SEND] + cnt[RS_BOTH], cnt[RS_HEAR], cnt[RS_WAIT], cnt[RS_OFF], w.joined ? ". On somebody else's server only your own radios are listed" : "");
 
     std::vector<const WRadio*> list;

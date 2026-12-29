@@ -6,8 +6,9 @@
   * [Vehicle](#vehicle): Vehicle editor, MC creator
   * [World](#world): World map, Player, NPCs, Radios, Game data
   * [Code](#code): Classes, Calls, Memory
-  * [Files](#files): Files, Component mods
-  * [Tools](#tools): Performance, Game overlay, Watch, HTTP
+  * [Modding](#modding): Component studio
+  * [Files](#files): Files
+  * [Tools](#tools): Performance, Game overlay, Watch, HTTP, Theme editor
 * **[Part B: in-game overlay](#part-b-in-game-overlay)**, the menu inside the game
   * [Vehicle editor](#vehicle-editor): Vehicle, Selected part, All parts, Paint, Flight, Radars
   * [In the world](#in-the-world): Radars and weapons, Draw distance
@@ -18,7 +19,7 @@
 
 # Part A: Memory Live Editor
 
-"Can change" needs **Allow editing** ticked there. It is off every time you start the program.
+"Can change" needs **Enable editing**, the button in the bottom bar (or F2). It counts for every page and is off every time you start the program. Next to it: **Undo**, the list of your **Changes**, and **Let go of all** for held values.
 
 Rest the mouse on any button, box or field to see what it does. The **?** next to a page's name explains the page. A click on any number lets you type, decimals included.
 
@@ -222,6 +223,25 @@ Raw bytes of any object, with field names and the functions that use each field.
 
 ![Memory page during a recording](images/memory-calls.png)
 
+## Modding
+
+### Component studio
+
+Makes components for the game and opens those of the game and of every mod you are subscribed to. The list on the left has your mods first.
+
+* **New component** starts with a plain block, a ready-made script (gadget, motor, tank, thruster, turning part, sensor) or a copy of any other component.
+* **Shape**: add and remove cells in 3D, choose the face of each side, and let shafts or pipes through
+* **Nodes**: logic nodes with their kind, label and cell
+* **Model**: brings in `.obj` and `.ply` files, for example from Blender, and writes models out as `.obj`
+* **Script**: the Lua of the component, with suggestions for the game's `component`, `matrix` and `parser` functions
+* **Test** runs the script here, with inputs you set, and draws the models it turns or moves
+* **Files**, **Settings** and **XML**: sounds, everything packed into it, every value of the block
+* The button at the top says what is wrong with it, and repairs most of it.
+
+How to save and use it: [Changing things](3-Changing-Things.md#component-mods).
+
+![Component studio](images/component-mods.png)
+
 ## Files
 
 Works without the game running, too.
@@ -234,16 +254,6 @@ Every vehicle, microcontroller and addon on this PC: your own, the workshop ones
 * **Microcontrollers** open in the MC creator.
 * **Addons**: edit `script.lua` in the same editor as the scripts of microcontrollers, with suggestions for `server`, and look through locations and what spawns there.
 * **Steam names** asks Steam for the titles of your workshop items. Only the item numbers are sent.
-
-### Component mods
-
-All blocks of the game and of every component mod you are subscribed to: SAMA wheels, Turbo, Realistic Turbocharger, JakeIsLoud's Mechanics, Thales' Aviation Parts and so on. New ones show up by themselves.
-
-* **Settings**: every value of the block, and what is usual for its kind
-* **Model** in 3D with its logic nodes, **XML**, **Lua script** and the **Files** packed into the mod
-* **Save as my own mod** makes your own version of any block
-
-![Component mods](images/component-mods.png)
 
 ## Tools
 
@@ -264,6 +274,14 @@ Live plots of any node or value. Add them with a right-click on the other pages.
 ### HTTP
 
 Receives what addons (`server.httpGet`) and microcontrollers (`async.httpGet`) send. It lists requests, plots each parameter and sends back a reply you write. See [HTTP listeners](5-HTTP-Listeners.md).
+
+### Theme editor
+
+Every color of the window, the corners, the spacing and the fonts. Changes show at once.
+
+* Pick a ready-made theme, or **From two colors...** to make one out of a background and an accent.
+* Click anything in the preview on the right to get to its color. **Hard to read** marks text that is too close to its background, a click repairs it.
+* **Save as...** keeps it in the *themes* folder next to the program. **Copy** and **Paste** pass a theme on as text.
 
 ---
 

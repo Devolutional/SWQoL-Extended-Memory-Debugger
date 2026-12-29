@@ -278,7 +278,7 @@ static void BuildTab() {
     ImGui::SameLine(0, fs); const WVeh* there = BU.liveId >= 0 && gWorld ? gWorld->veh(BU.liveId) : nullptr;
     if (ImGui::Button(there ? "Replace in game" : "Spawn in game")) ImGui::OpenPopup("ingame");
     if (ImGui::BeginPopup("ingame")) {
-        MemBar(false); 
+        if (!ME.on) ImGui::TextColored(cDim, "Enable editing at the bottom of the window first."); EditNote();
         ImGui::BeginDisabled(!MemBlocked().empty()); if (there && ImGui::Button(Fmt("Take out %s and put this in its place", there->title().c_str()).c_str())) { BuInGame(true); ImGui::CloseCurrentPopup(); } if (ImGui::Button("Spawn it 12 m next to you")) { BuInGame(false); ImGui::CloseCurrentPopup(); } ImGui::EndDisabled(); ImGui::EndPopup();
     }
     ImGui::SameLine(0, fs); if (ImGui::Button("Check")) { BU.problems = BuCheck(); ImGui::OpenPopup("check"); } if (ImGui::BeginPopup("check")) { ImGui::TextUnformatted(BU.problems.c_str()); ImGui::EndPopup(); }
@@ -347,7 +347,7 @@ static void BuildTab() {
     for (auto& a : axes) { ImVec2 e(o.x + Dot(a.d, cam.right()) * 30, o.y - Dot(a.d, cam.up()) * 30); dl->AddLine(o, e, a.c, 2); dl->AddText(ImVec2(e.x + 3, e.y - 8), a.c, a.n); }
     dl->AddText(ImVec2(p0.x + 10, p0.y + 8), ImGui::GetColorU32(cDim), Fmt("%d blocks, %d bod%s, mass %.1f%s", (int)v.comps.size(), (int)v.bodies.size(), v.bodies.size() == 1 ? "y" : "ies", v.mass, S.mapMeshes && MU.busy ? ", loading models..." : "").c_str());
     FloatCorner(v, BU.v, ImVec2(p1.x, p0.y)); dl->PopClipRect();
-    ImGui::SameLine(); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.084f, 0.098f, 1)); ImGui::BeginChild("props", ImVec2(0, room.y), ImGuiChildFlags_Borders); ImGui::PopStyleColor(); if (PU.on && BU.sel.empty()) PipesPanel(v, true); else BuProps(); ImGui::EndChild();
+    ImGui::SameLine(); ImGui::PushStyleColor(ImGuiCol_ChildBg, ThV(TC_PANEL)); ImGui::BeginChild("props", ImVec2(0, room.y), ImGuiChildFlags_Borders); ImGui::PopStyleColor(); if (PU.on && BU.sel.empty()) PipesPanel(v, true); else BuProps(); ImGui::EndChild();
     // ---- keys
     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
     if (io.KeyCtrl) {

@@ -77,7 +77,7 @@ struct Def {
     std::shared_ptr<const BlockShape> shape;   // only for vehicles read from a file: what its definition says
     int mirror = 0;                            // one bit per flipped axis
 };
-struct FilePaint { u32 color[3]; std::vector<u32> faces; u32 blades = 4; };
+struct FilePaint { u32 color[3]; std::vector<u32> faces, grid; u32 blades = 4; };
 struct NodeDesc { std::string label, desc; V3i pos; int mode = 0, type = 0; };
 
 struct Slot {
@@ -786,7 +786,7 @@ inline std::string VehicleJson(const Builder& B, const Vehicle& v) {
     for (size_t i = 0; i < v.slots.size(); ++i) {
         auto& s = v.slots[i];
         if (!s.exists) continue;
-        o += (first ? "\n" : ",\n") + Fmt("{\"index\":%d,\"component\":%d,\"label\":", (int)i, s.comp) + J(s.label) + ",\"type\":" + J(KindName(s.kind)) + ",\"direction\":" + (s.output ? "\"out\"" : "\"in\"") +
+        o += (first ? "\n" : ",\n") + Fmt("{\"index\":%d,\"address\":\"0x%llX\",\"component\":%d,\"label\":", (int)i, (unsigned long long)s.addr, s.comp) + J(s.label) + ",\"type\":" + J(KindName(s.kind)) + ",\"direction\":" + (s.output ? "\"out\"" : "\"in\"") +
              Fmt(",\"voxel\":[%d,%d,%d],\"source\":%d,\"value\":", s.pos.x, s.pos.y, s.pos.z, s.source) + JV(B.slotValue(s), s.kind) + "}";
         first = false;
     }

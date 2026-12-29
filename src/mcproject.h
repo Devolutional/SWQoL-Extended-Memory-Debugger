@@ -16,7 +16,9 @@ static bool PjGood(const std::string& n, bool lua = true) {   // a name inside s
 }
 static std::string PjModule(const std::string& n) { std::string m = EndsWith(n, ".lua") ? n.substr(0, n.size() - 4) : n; if (m.size() > 5 && m.compare(m.size() - 5, 5, "/init") == 0) m.resize(m.size() - 5); for (char& c : m) if (c == '/') c = '.'; return m; }
 static std::string PjFull(const std::string& n) { std::string p = PJ.dir + "\\src\\" + n; for (char& c : p) if (c == '/') c = '\\'; return p; }
-static std::string PjOf(const std::string& module) { for (auto& f : PJ.files) if (PjModule(f.first) == module) return f.first; return ""; }
+static std::string PjOf(const std::string& name) {   // FCS.Vehicle, FCS/Vehicle.lua ... Capital letters only decide between two files
+    const std::string module = mc::ModuleName(name), low = Lower(module); std::string near_; for (auto& f : PJ.files) { const std::string m = PjModule(f.first); if (m == module) return f.first; if (near_.empty() && Lower(m) == low) near_ = f.first; } return near_;
+}
 static bool PjFind(const std::string& module, std::string& text) { if (!PJ.on()) return false; const std::string n = PjOf(module); if (n.empty()) return false; text = PJ.files[n].text; return true; }
 static bool PjIsScript(const std::string& n) { for (auto& s : PJ.script) if (s.second == n && MF.root && MmObject(s.first, nullptr, nullptr)) return true; return false; }
 static bool PjRead(const std::string& n, PjFile& f, u64 time) { std::string t; if (!ReadAll(PjFull(n), t, 0, 4u << 20)) return false; f.cr = t.find("\r\n") != std::string::npos; std::string s; s.reserve(t.size()); for (char c : t) if (c != '\r') s += c; if (s.compare(0, 3, "\xEF\xBB\xBF") == 0) s.erase(0, 3); f.text = f.saved = s; f.time = time; f.told = false; return true; }
@@ -36,6 +38,12 @@ static bool PjSync() {
     if (!PJ.on() || !MF.root) return false; bool any = false; XNode* g = MF.root->child("group"); XNode* l = g ? g->child("components") : nullptr; if (!l) return false;
     for (auto& c : l->kids) if (c->integer("type") == 56) if (auto* o = c->child("object")) { const int id = o->integer("id"); auto s = PJ.script.find(id); if (s == PJ.script.end() || !PJ.files.count(s->second)) { std::string n; if (s != PJ.script.end()) n = s->second; else n = PjFree(PJ.script.empty() ? "Main.lua" : "Script" + std::to_string(id) + ".lua"); PjFile f; f.text = o->get("script"); f.saved = "\x01"; PJ.files[n] = f; PJ.script[id] = n; ++PJ.stamp; continue; } const std::string& t = PJ.files[s->second].text; if (o->get("script") != t) { o->set("script", t); any = true; } }
     return any;
+}
+// Gives a Lua element another file of the project. The file it had stays, and two elements may share one.
+static void PjUse(int element, const std::string& file) {
+    XNode* o = MmObject(element, nullptr, nullptr); if (!PJ.on() || !o || !PJ.files.count(file) || PJ.script[element] == file) return; const std::string was = PJ.script[element]; PJ.script[element] = file; o->set("script", PJ.files[file].text);
+    bool other = false; for (auto& s : PJ.script) other |= s.second == was; auto k = PJ.files.find(was); if (!other && k != PJ.files.end() && !k->second.time && k->second.text.find_first_not_of(" \t\n") == std::string::npos) PJ.files.erase(k);   // an empty one that was never saved is of no use
+    ++PJ.stamp; MF.dirty = true;
 }
 static std::string PjWrite(const std::string& n, PjFile& f) {
     const std::string p = PjFull(n); upd::MakeFolders(Wide(FolderOf(p))); if (f.told) BackUp(p); std::string t; if (f.cr) { for (char c : f.text) { if (c == '\n') t += '\r'; t += c; } } else t = f.text; const std::string e = WriteAll(p, t); if (!e.empty()) return e; f.saved = f.text; f.told = false; for (auto& q : ListFolder(FolderOf(p))) if (q.name == FileName(p)) f.time = q.time; return "";

@@ -1,9 +1,7 @@
 // Colors a Lua script the way Stormworks runs it: Lua 5.3 plus the game's own functions. Included by mcui.h.
 #pragma once
 enum LuaKind : u8 { LK_TEXT, LK_KEYWORD, LK_VALUE, LK_NUMBER, LK_STRING, LK_COMMENT, LK_API, LK_CALL, LK_EVENT, LK_SIGN, LK_COUNT };
-static const ImU32 kLuaColor[LK_COUNT] = {
-    IM_COL32(214, 219, 226, 255), IM_COL32(199, 146, 234, 255), IM_COL32(255, 156, 107, 255), IM_COL32(247, 184, 108, 255), IM_COL32(160, 206, 122, 255),
-    IM_COL32(110, 122, 136, 255), IM_COL32(86, 201, 212, 255), IM_COL32(122, 172, 255, 255), IM_COL32(255, 203, 107, 255), IM_COL32(150, 161, 175, 255)};
+static ImU32 LuaCol(int kind) { return Th(TC_LK + kind); }   // the theme lists them in the same order
 
 struct LuaPart { u32 a, b; LuaKind kind; };
 struct LuaLine { u32 a = 0, b = 0; std::vector<LuaPart> parts; };
@@ -11,7 +9,7 @@ struct LuaLine { u32 a = 0, b = 0; std::vector<LuaPart> parts; };
 static std::vector<LuaLine> LuaColor(const std::string& s) {
     static const std::set<std::string> keyword = {"and", "break", "do", "else", "elseif", "end", "for", "function", "goto", "if", "in", "local", "not", "or", "repeat", "return", "then", "until", "while"};
     static const std::set<std::string> value = {"true", "false", "nil", "self", "_G", "_ENV"};
-    static const std::set<std::string> table = {"input", "output", "property", "screen", "map", "async", "math", "string", "table", "utf8", "debug"};
+    static const std::set<std::string> table = {"input", "output", "property", "screen", "map", "async", "math", "string", "table", "utf8", "debug", "component", "matrix", "parser"};
     static const std::set<std::string> global = {"pairs", "ipairs", "next", "tostring", "tonumber", "type", "select", "unpack", "print", "pcall", "error", "assert", "setmetatable", "getmetatable", "rawget", "rawset", "rawequal", "rawlen"};
     static const std::set<std::string> event = {"onTick", "onDraw", "httpReply", "onRemoveFromSimulation", "onAddToSimulation"};
     std::vector<LuaPart> t; const u32 n = (u32)s.size();
@@ -76,13 +74,13 @@ static void LuaView(const std::string& s) {
         ImVec2 p = ImGui::GetCursorScreenPos(); auto& l = lines[i];
         ImGui::Dummy(ImVec2(left + cw * longest, lh));
         std::string no = std::to_string(i + 1);
-        dl->AddText(ImVec2(p.x + cw * (digits - (int)no.size()), p.y), IM_COL32(84, 94, 107, 255), no.c_str());
+        dl->AddText(ImVec2(p.x + cw * (digits - (int)no.size()), p.y), Th(TC_NUMBERS), no.c_str());
         // Every character has the same width in this font, except tabs, which are shown as two spaces.
         float x = p.x + left; u32 at = l.a;
         auto skip = [&](u32 to) { for (; at < to; ++at) x += s[at] == '\t' ? cw * 2 : cw; };
         for (auto& q : l.parts) {
             skip(q.a);
-            u32 from = q.a; for (u32 k = q.a; k <= q.b; ++k) if (k == q.b || s[k] == '\t') { if (k > from) { dl->AddText(ImVec2(x, p.y), kLuaColor[q.kind], s.c_str() + from, s.c_str() + k); x += ImGui::CalcTextSize(s.c_str() + from, s.c_str() + k).x; } if (k < q.b) x += cw * 2; from = k + 1; }
+            u32 from = q.a; for (u32 k = q.a; k <= q.b; ++k) if (k == q.b || s[k] == '\t') { if (k > from) { dl->AddText(ImVec2(x, p.y), LuaCol(q.kind), s.c_str() + from, s.c_str() + k); x += ImGui::CalcTextSize(s.c_str() + from, s.c_str() + k).x; } if (k < q.b) x += cw * 2; from = k + 1; }
             at = q.b;
         }
     }

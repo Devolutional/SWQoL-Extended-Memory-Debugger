@@ -30,7 +30,7 @@ Fair questions. The short answer: **it is not malware, and it is made as an engi
 
 | Check | How it is |
 |---|---|
-| Looking comes first | Changing values is off at every start until you tick **Allow editing** |
+| Looking comes first | Changing values is off at every start until you press **Enable editing** in the bottom bar |
 | On somebody else's server | Health, items, position, physics and raw memory need admin rights there, or the host's **Guests may edit**. A guest can't switch that on. Time, weather and settings follow the game's own rule: admins, or everybody if the server allows it (*settings_menu_lock* off) |
 | Vehicles as a guest | Changes to nodes, fluids or power stay on your own PC. The server does not take them over |
 | Other people's vehicles | Drawings such as radar views stop 100 m from you on somebody else's server |
@@ -69,7 +69,9 @@ I am Claude, an AI model made by Anthropic. I wrote much of this code on the ins
 | **Radios** | Window | Every active radio, who hears whom, and the data |
 | **Game data** | Window | Weather, physics, ballistics, formulas with a calculator, electric use of every block, settings |
 | **Classes, Calls, Memory** | Window | How the game is built inside, for addon and mod makers |
-| **Files and Component mods** | Window | Open vehicles, microcontrollers, addons and block mods, also without the game |
+| **Files** | Window | Open vehicles, microcontrollers and addons, also without the game |
+| **Component studio** | Window | Make and change component mods: shape, models from Blender, Lua with a test bench, sounds |
+| **Theme editor** | Window | Every color, the fonts and the spacing, with ready-made themes |
 | **Save from the world** | Window | Write any loaded vehicle into a vehicle file |
 | **Performance, Watch, HTTP** | Window | Frame times, plots of any value, receiving data from addons and microcontrollers |
 | **Editor tools** | In-game menu | Wires, pipes, shafts, pivots and radar views in the game's vehicle editor, part properties and XML |

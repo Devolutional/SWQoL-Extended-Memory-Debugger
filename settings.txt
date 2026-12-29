@@ -1,6 +1,11 @@
-accent 0
-scale 100
+accent 4
+scale 120
 narrow 0
-inspector 1
+inspector 0
 rate 15
-autoupdate 0
+autoupdate 1
+overview 1
+panel 1
+overviewsize 1500
+panelsize 3975
+propertysize 2040

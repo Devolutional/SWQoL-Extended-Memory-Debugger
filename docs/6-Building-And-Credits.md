@@ -29,5 +29,6 @@ Drafts and pre-releases are not offered to anybody.
 * **Zydis** 4.1.0: MIT, see `zydis/LICENSE.txt`
 * **Lua** 5.3.6 (the simulator runs scripts with it): MIT, Copyright (C) 1994-2020 Lua.org, PUC-Rio. The license is at the end of `lua/lua.h`
 * **LifeBoatAPI** by [Nameous Changey](https://github.com/nameouschangey/Stormworks_LifeBoatAPI_MC) is not in this package. The microcontroller creator downloads it from its author's page when you ask for it
+* [Stormworks Mod Lua Documentation](https://github.com/Cuh4/StormworksModLuaDocumentation) by Cuh4: the names and parameters of the functions for component scripts
 
 Not made or approved by the makers of Stormworks.

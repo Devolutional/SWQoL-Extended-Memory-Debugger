@@ -89,7 +89,9 @@ Documents\Stormworks Microcontrollers\My Radar
 
 * `require("FCS.Vehicle")` loads `src\FCS\Vehicle.lua`. Files of the project come before libraries of the same name. Gray files in the list are loaded by no script yet.
 * **+ File** and **+ Class** add files. Right-click one to rename, move or delete it. Renaming also changes the `require` lines, and does so on the disk at once. Deleted files go to the recycle bin.
-* Every Lua element you add to the board gets a file of its own.
+* Every Lua element you add to the board gets a file of its own. To run another file in it, pick one in the list above the code, or under *File* when the element is selected on the board. The same file can run in several elements.
+* **Use files** above the code ticks which other files the open one loads, and writes the `require` line for you.
+* A file may give something back at its end (`return Vehicle`), and be loaded as `local Vehicle = require("FCS.Vehicle")`. `FCS/Vehicle.lua` works too.
 * **Save** (Ctrl + S) writes the project. The Lua files are overwritten, without a `.bak`. **Build** saves, then joins the files into one script for each Lua element and puts the finished microcontroller into `data\microprocessors`, where the workbench finds it.
 * The files are plain text, so you can use another editor or Git with them too. Changes from outside show up by themselves.
 * Undo at the top is for the board. In the code, Ctrl + Z undoes typing.
