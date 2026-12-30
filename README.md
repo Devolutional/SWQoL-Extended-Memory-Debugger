@@ -7,6 +7,15 @@
 
 ** I do not condone any foul play, as the intention of this project is to data mine and a AIO tool for general stormworks debugging through composite radios, radar visualization, while keeping time management at a priority. **
 
+## WARNING: SWML mod compatibility ##
+* Not every SWML mod works together with this tool.
+* **Mechanisms**: using it together with this tool has resulted in crashes so far. There is no fix for it at the moment. Don't run the two at the same time.
+* If the game crashes with another SWML mod, say which one with **Report a bug** or on [Discord](https://discord.gg/B79GMnWqKr).
+
+## Contact ##
+* Discord server: **[Join the Discord](https://discord.gg/B79GMnWqKr)** (https://discord.gg/B79GMnWqKr)
+* Discord user: `clowndancing`
+
 Two tools for Stormworks: Build and Rescue in one package: a window next to the game that shows and edits what is inside it, and a menu inside the game with tools for the vehicle editor.
 
 ## Is this a cheat, or malware?
@@ -21,7 +30,7 @@ Fair questions. The short answer: **it is not malware, and it is made as an engi
 | How it gets into the game | It reads and writes the game's memory, and loads `SWOverlay.dll` into it. Debuggers, overlays and mod loaders work this way, **and so do cheats and some malware. That is why antivirus software may warn about it** |
 | Does it hide | No. It has a window, a menu, plain file names and an entry you can remove. It does not try to get past antivirus software or any protection |
 | Does it start by itself | No. Nothing runs at Windows start, there is no service, and it does not ask for administrator rights |
-| What goes out | Nothing by itself. Five things use the internet, each only when you switch it on or click it: updates from this project's GitHub page, names of your workshop items from Steam (only the item numbers are sent), LifeBoatAPI from its author's GitHub page, a bug report to `51.81.86.64` when you press Send, and the compilers if you build it yourself |
+| What goes out | Nothing by itself. Five things use the internet, each only when you switch it on or click it: updates from this project's GitHub page, names of your workshop items from Steam (only the item numbers are sent), LifeBoatAPI from its author's GitHub page, a bug report to `51.81.86.64` when you press Send, and the compilers if you build it yourself. **Join the Discord** only opens the invite link in your browser |
 | What is collected | Nothing by itself. No accounts, no passwords, no statistics. A bug report holds your message, your Steam ID, the version numbers and what is ticked in its window: the latest crash dump, a snapshot of data (versions, graphics card, overlay settings, the vehicles and what the editor knew about the one on screen) and, if you choose one, a vehicle file with its logic and microcontrollers. The Windows name, PC name and network addresses are blanked out of the dump on your PC. A dump holds scraps of the game's memory and can have Steam IDs in it, a vehicle file has the Steam names and IDs of its authors |
 | Where bug reports go | To `http://51.81.86.64:8787`, the project's own server, and nowhere else. They are not encrypted on the way. Its whole program is in [`report-server`](report-server/bug_report_server.py): it saves what the report holds and the time, and no network address or name of yours. Reports are read by the author, and with the help of Claude, an AI by Anthropic. The report window shows the address too |
 | Who can reach it | The HTTP listeners only answer programs on your own PC. Requests of a microcontroller you try out go only there, too |

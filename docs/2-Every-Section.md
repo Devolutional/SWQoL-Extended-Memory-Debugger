@@ -424,6 +424,10 @@ May crash the game. Save first.
 
 ## Overlay
 
+### Join the Discord
+
+At the bottom of the left bar. It opens the project's Discord server, https://discord.gg/B79GMnWqKr, in your browser. The program itself sends nothing. The author is `clowndancing` there.
+
 ### Report a bug
 
 At the bottom of the left bar. Write what went wrong, tick what should go with it and press **Send**. It works while the game runs, after the game has crashed, and after this program has crashed and was started again.

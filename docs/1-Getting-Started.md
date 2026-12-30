@@ -44,6 +44,7 @@ Restart the game afterwards, so that it loads the new overlay.
 * The **Vehicle editor** has everything about one vehicle on one page. **Overview**, **Tabs** and **Properties** at the top right hide or show its parts. Drag the lines between them to resize. `<<` next to the tabs gives them the whole width, for long tables.
 * **MC creator** builds and tests microcontrollers. See [Microcontrollers](7-Microcontrollers.md).
 * **Export** writes JSON or CSV to an `exports` folder next to the `.exe`.
+* **Join the Discord** and **Report a bug** (bottom left): get help, or say what went wrong.
 * **Settings** (bottom left): theme, size of everything, how often values are read, small sidebar.
 
 | Key | What it does |
@@ -65,6 +66,7 @@ Restart the game afterwards, so that it loads the new overlay.
 | Overlay off | Open **Game overlay** and press **Load now** |
 | swQolSuite is already loaded | Press Eject in its window first. The overlay has all its features, and only one of the two can run |
 | `Install.exe` says a file is missing | Start it from the extracted folder, not from inside the zip |
+| The game crashes with SWML mods | *Mechanisms* has resulted in crashes so far. Remove it while you use this tool |
 | A vehicle is missing | Press F5. Vehicles the game has not loaded, because they are far away, have no blocks to read |
 | A tweak is missing or off | See **Problems** and **Settings** in the overlay menu. Another mod may already change the same thing |
 | Wrong names or values after a game update | The program was made for v1.15.33. The bottom bar shows a warning if the game's layout changed |
