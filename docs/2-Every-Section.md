@@ -11,7 +11,7 @@
   * [Tools](#tools): Performance, Game overlay, Watch, HTTP, Theme editor
 * **[Part B: in-game overlay](#part-b-in-game-overlay)**, the menu inside the game
   * [Vehicle editor](#vehicle-editor): Vehicle, Selected part, All parts, Paint, Flight, Radars
-  * [In the world](#in-the-world): Radars and weapons, Draw distance
+  * [In the world](#in-the-world): Radars and weapons, Draw distance, Physics
   * [Game](#game): Editor options, Loading and maps, Window, Experimental
   * [Overlay](#overlay): Settings, Problems
 
@@ -379,6 +379,18 @@ Sliders for how far you can see. Nothing changes until you move one, and *Game's
 **Vehicles stay loaded** is the one for your radars. The game takes a vehicle out of the world when you are 2100 m away, and its radars stop with it. With this slider they keep running. It works in single player and when you host.
 
 More distance costs frame rate.
+
+### Physics
+
+For busy worlds. All switches are off at first, and nothing is left behind when you switch them off again.
+
+| Switch | What it does |
+|---|---|
+| Keep contacts that don't change | The game works out from scratch where two things touch, several times per tick. With this, that is done once they moved half a millimetre against each other. For turrets on their hull, crews in their seats, NPCs on the floor and vehicles on the ground |
+| Skip useless hitbox checks | The game tests the limbs of every NPC against each other. Nothing uses the result, so this leaves it out. Works for NPCs that stand, walk or sit. Shots hit as before |
+| Let NPCs rest while they stand still | Somebody who does not move is worked out in full every 16th time only, and at once when something pushes, hits or moves them |
+
+The first two belong together: use both. [What this saves, and how it works](4-How-It-Works.md#physics). It helps where the world runs on your PC, not on a dedicated server you joined.
 
 ## Game
 

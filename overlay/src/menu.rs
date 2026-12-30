@@ -14,6 +14,7 @@ pub enum Page {
     Radars,
     World,
     DrawDistance,
+    Physics,
     Editor,
     Loading,
     Display,
@@ -35,6 +36,7 @@ const GROUPS: [(&str, &[(Page, &str)]); 4] = [
     ("In the world", &[
         (Page::World, "Radars and weapons"),
         (Page::DrawDistance, "Draw distance"),
+        (Page::Physics, "Physics"),
     ]),
     ("Game", &[
         (Page::Editor, "Editor options"),
@@ -71,6 +73,7 @@ impl Page {
             Page::Flight => "Mass, fluids and lift in level flight.",
             Page::Radars => "What each radar of this vehicle covers.",
             Page::World => "Drawn on spawned vehicles while you play.",
+            Page::Physics => "Less work for the physics engine in busy worlds.",
             Page::DrawDistance => "Moving a slider changes the game at once.",
             Page::Editor => "How the game's vehicle editor behaves.",
             Page::Loading => "Shorter waits.",

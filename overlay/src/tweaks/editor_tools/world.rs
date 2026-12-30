@@ -125,6 +125,11 @@ pub(in crate::tweaks) fn tree_distances() -> Option<usize> {
     running().map(|(state, _)| state + TREE_DISTANCES)
 }
 
+/// The scene of the running world.
+pub(in crate::tweaks) fn scene() -> Option<usize> {
+    running().map(|(state, _)| state + STATE_VEHICLES - SCENE_VEHICLES)
+}
+
 /// The distances at which the game loads and unloads what is in the world, and whose world it is.
 pub(in crate::tweaks) fn loading() -> Option<usize> {
     running().map(|(state, _)| state + STATE_VEHICLES - SCENE_VEHICLES + SCENE_LOADING)

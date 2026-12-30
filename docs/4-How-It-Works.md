@@ -162,6 +162,33 @@ Hills and buildings are not checked for either of them, so a target behind a hil
 * Editor Tools only start on game build v1.15.33. On another build they say so, and the rest keeps working if its patterns still match.
 * Settings are saved to `swEditorOverlay.toml` in the game folder. An existing `swQolSuite.toml` is read as a starting point and never changed.
 
+## Physics
+
+The game's physics engine is Bullet, with double precision. On the test server it made 3 steps in every game tick. Things that are parked go to sleep and cost next to nothing. What costs is everything that stays awake: ships at sea, vehicles with a crew, and NPCs.
+
+* **Contacts:** in every step Bullet works out from scratch where two bodies touch. On a warship at sea none of the 20 pairs of turret and hull moved as much as 0.1 mm against each other from step to step. *Keep contacts that don't change* works a pair out again once the two moved 0.5 mm against each other, or when a shape or the grip changed. In between only the places of the known points are brought up to date. Sensors, which the game reads once per tick, are tested once per tick instead of in each step.
+* **Hitboxes:** an NPC is 3 bodies, 3 sensors and about 10 hitboxes on the limbs. Those are all in one collision group, so Bullet tests every limb against the others near it, mostly those of the same NPC. With 100 NPCs that was 87 % of all collision pairs. The result is stored and never read. Shots are ray tests, which don't use these pairs.
+* **Rest:** the game wakes the bodies of every NPC in every tick, so they never sleep.
+
+Time of the physics thread per game tick, measured in the game's dedicated server on a test PC. It varies by about a fifth from run to run:
+
+| | The game's own | Contacts kept, hitbox checks skipped |
+|---|---|---|
+| 49 NPCs seated in a vehicle at sea | 5.4 ms | 1.2 ms |
+| 49 NPCs seated in a vehicle on land | 4.0 ms | 1.2 ms |
+| 100 NPCs standing | 6.0 ms | 1.1 ms |
+| A warship with 20 bodies at sea, nobody on board | 0.8 ms | 0.5 ms |
+
+The hitbox switch also takes about half off the main thread's time with 100 NPCs.
+
+To check that nothing else changes, the same scenes ran with and without it: vehicles dropped on flat and sloped floors, a warship at sea, a drone's flight, and NPCs with a teleport, explosions, a death and the floor removed. The results stayed within what two runs of the unchanged game differ by. A pile of vehicles or a body on the ground lands somewhere else every time, also without it.
+
+* With *Let NPCs rest*, somebody starts to fall up to 0.1 seconds later when the floor vanishes under them.
+* NPCs in or on a vehicle that is awake don't rest. Animals are left out of both NPC switches. Ropes are always worked out in full.
+* No code of the game is changed. Bullet has places for functions of the game: a filter for pairs, a call before each step, and one for each pair. If another mod uses one of the first two, this stays off and says so.
+* The first contacts are compared with what the program expects. If they look different, no contacts are kept, and the page says so.
+* This was measured in the dedicated server. The game itself has the same structures in its exe, but it was not measured there.
+
 ## On somebody else's server
 
 The Live Editor and the overlay read the world as a guest too, but the server sends a guest less:

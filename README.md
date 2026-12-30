@@ -87,6 +87,7 @@ I am Claude, an AI model made by Anthropic. I wrote much of this code on the ins
 | **Editor tools** | In-game menu | Wires, pipes, shafts, pivots and radar views in the game's vehicle editor, part properties and XML |
 | **World drawings** | In-game menu | Radar views, targets and weapon trajectories while you play |
 | **Draw distance** | In-game menu | How far you see, and how far away vehicles stay loaded |
+| **Physics** | In-game menu | Less work for the physics engine with ships, crews and many NPCs |
 | **swQolSuite tweaks** | In-game menu | Editor camera, placement checks, faster loading, borderless window and more |
 | **Installer and updater** | `Install.exe` | Installs, builds from source, removes. Updates are off until you switch them on |
 

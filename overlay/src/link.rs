@@ -18,11 +18,11 @@ const SIZE: u32 = 0x4000;
 const MAGIC: u32 = 0x4B4E_4C53;
 const VERSION: u32 = 1;
 /// Raise it with every release, together with `kOverlayBuild` in SWQoL + Memory Live Editor's `src/inject.h`.
-const BUILD: u32 = 28;
+const BUILD: u32 = 30;
 /// The debugger looks for this text in the file, to tell an old DLL before it loads it.
 #[used]
 #[no_mangle]
-pub static SWOVERLAY_BUILD: [u8; 18] = *b"SWOVERLAY_BUILD=28";
+pub static SWOVERLAY_BUILD: [u8; 18] = *b"SWOVERLAY_BUILD=30";
 
 const FRAME: usize = 0x08;
 const ALIVE: usize = 0x0C;

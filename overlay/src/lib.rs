@@ -34,6 +34,7 @@ use tweaks::fullscreen::FullscreenTweak;
 use tweaks::map_lag::MapLagTweak;
 use tweaks::microcontroller_size::MicrocontrollerSizeTweak;
 use tweaks::multithreaded_loading::MultithreadedLoadingTweak;
+use tweaks::physics::PhysicsTweak;
 use tweaks::property_editor::PropertyEditorTweak;
 use tweaks::transform_edit::TransformEditTweak;
 use tweaks::{Tweak, TweakConfig, TweakWrapper};
@@ -41,7 +42,7 @@ use windows::Win32::Foundation::{BOOL, HINSTANCE, TRUE};
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
 /// Shown in the menu. Raise it with every release, so it is clear which DLL is loaded.
-const EDITOR_TOOLS_VERSION: &str = "Editor Tools 2.3";
+const EDITOR_TOOLS_VERSION: &str = "Editor Tools 2.5";
 const CONFIG_FILE: &str = "swEditorOverlay.toml";
 
 // Prevent re-entrant eject requests while cleanup and hook draining are in progress.
@@ -159,6 +160,7 @@ impl MainHud {
                 // Shares the editor hooks of TransformEditTweak, so it has to come after it.
                 this.add_tweak::<EditorToolsTweak>(&process.region);
                 this.add_tweak::<DrawDistanceTweak>(&process.region);
+                this.add_tweak::<PhysicsTweak>(&process.region);
             },
             Err(err) => this.errors.entry("Process".to_owned()).or_default().push(err),
         }
@@ -210,6 +212,8 @@ impl MainHud {
             this.add_tweak::<DevModeTweak>(region);
             this.add_tweak::<DrawDistanceTweak>(region);
         }
+        // Works in the server too.
+        this.add_tweak::<PhysicsTweak>(region);
         this
     }
 

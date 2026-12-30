@@ -9,6 +9,7 @@ Changes:
 * `src/menu.rs` is new, `src/lib.rs` and `src/tweaks/mod.rs` changed for it: one menu with pages instead of a window per topic, own font and colors, own config file `swEditorOverlay.toml`
 * `src/link.rs` is new: shared memory for SWQoL + Memory Live Editor, with settings and frame times
 * `src/tweaks/draw_distance.rs` is new: sliders for the view, vehicle parts, trees and the distance in which vehicles stay loaded
+* `src/tweaks/physics/` is new: kept contacts, fewer collision pairs and resting NPCs for the game's physics engine
 * `src/pristine.rs` is new: game code is located in a clean copy read from the exe, so hooks of other mods (SWML) no longer hide it. Hooks are chained, and a tweak whose code another mod already changed stays off
 * `src/tweaks/editor_placement.rs`: the placement support check is a detour now, so other mods that hook it keep working
 * `build-mingw.sh`: cross-compiling from Linux without a separate C++ runtime DLL
