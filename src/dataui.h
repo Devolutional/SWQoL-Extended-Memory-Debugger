@@ -183,7 +183,7 @@ static void DataClock() {
     double tps = Tps();
     if (S.proc) {
         const Proc& P = *S.proc; const float fs = ImGui::GetFontSize(); const u64 td = w.scene + WL::S_DAYTICK, dd = w.scene + WL::S_DAYS; const double full = std::max(1, w.dayLen) * 3600.0;
-        EditScope menu(ED_MENU); const bool guest = false; ImGui::BeginDisabled(!MemBlocked().empty());
+        EditScope menu(ED_MENU); const bool guest = W.guest > 0; ImGui::BeginDisabled(!MemBlocked().empty());
         float h = float(P.rd<u32>(td) / full * 24); ImGui::SetNextItemWidth(fs * 16);
         if (ImGui::SliderFloat("Time of day", &h, 0, 24, Fmt("%02d:%02d", (int)h % 24, (int)(h * 60) % 60).c_str(), ImGuiSliderFlags_NoRoundToFormat)) MemSetT(td, MT_U32, (u32)(std::min(h, 23.999f) / 24 * full), "time of day", w.scene, 0, MemHeld(td) != nullptr);
         ImGui::SameLine(); if (guest) SettingBox(w, "Stop the clock", 0x40, "The game's override_time setting. The server keeps the time where it is."); else { bool k = MemHeld(td) != nullptr; if (ImGui::Checkbox("Stop the clock", &k)) { if (auto* e = MemHeld(td)) e->hold = false; else MemSetT(td, MT_U32, P.rd<u32>(td), "time of day", w.scene, 0, true); } Tip("Keeps the time of day where it is."); }
@@ -373,7 +373,7 @@ static void DataSettings() {
     if (!w.settings || !S.proc) { ImGui::TextColored(cWarn, "The settings were not found in this version of the game."); return; }
     const float fs = ImGui::GetFontSize(); const Proc& P = *S.proc; static char find[48] = "";
     ImGui::SetNextItemWidth(fs * 14); ImGui::InputTextWithHint("##sf", "Find", find, sizeof find); ImGui::SameLine();
-    EditScope menu(ED_MENU); const bool guest = false; ImGui::BeginDisabled(guest || !MemBlocked().empty());
+    EditScope menu(ED_MENU); const bool guest = W.guest > 0; ImGui::BeginDisabled(guest || !MemBlocked().empty());
     if (ImGui::BeginTable("len", 8, ImGuiTableFlags_SizingFixedFit)) {
         auto num = [&](const char* n, u64 at, const char* unit, int lo) { int v = P.rd<int>(at); ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(n); ImGui::TableNextColumn(); ImGui::PushID(n); ImGui::SetNextItemWidth(fs * 5); if (TypeInt("##v", v)) MemSetT(at, MT_I32, std::max(lo, v), n, 0); ImGui::PopID(); if (*unit) { ImGui::SameLine(0, 4); ImGui::TextColored(cDim, "%s", unit); } };
         num("day_length", w.settings, "min", 1); num("night_length", w.settings + 4, "min", 1);

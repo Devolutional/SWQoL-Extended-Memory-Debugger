@@ -16,7 +16,7 @@ pub struct PatchedByOther;
 
 impl fmt::Display for PatchedByOther {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("another mod already changed this code, so it was left alone")
+        f.write_str("another mod changed this code, so it was left alone")
     }
 }
 

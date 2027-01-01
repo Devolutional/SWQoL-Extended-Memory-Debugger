@@ -17,6 +17,7 @@ use memory_rs::{
 };
 use retour::GenericDetour;
 
+use crate::pristine::PatchedByOther;
 use crate::types::{ComponentBase, GameStateEditor, Transform};
 
 use self::transform_capture::{Capture, Selection};
@@ -243,8 +244,7 @@ impl Tweak for TransformEditTweak {
             0x2b, 0xc2              // SUB        EAX,EDX
         ];
 
-        let safety_check_inject = builder
-            .injection(
+        let safety_check_inject = match builder.injection(
                 &memory_pattern,
                 {
                     // CALL safety_check
@@ -255,8 +255,13 @@ impl Tweak for TransformEditTweak {
                     inject
                 },
                 InjectAt::Start,
-            )
-            .context("Error finding safety check addr")?;
+            ) {
+            Ok(inject) => Some(inject),
+            // Physics Fixes of SWML (0.34.0 and later) has the same guard. Then there is nothing left to do here.
+            Err(e) if e.is::<PatchedByOther>()
+                && unsafe { steps_guarded(builder.region.scan_aob_single(&memory_pattern)?) } => None,
+            Err(e) => return Err(e.context("Error finding safety check addr")),
+        };
 
         let memory_pattern = eyedropper_pattern();
 
@@ -306,11 +311,14 @@ impl Tweak for TransformEditTweak {
 
         let placement_capture = capture.clone();
         let placement_shift = shift_copy.clone();
-        builder
+        let mut toggle = builder
             .toggle("Placement Transform Editing", EDIT_TRANSFORM_DEFAULTS)
             .tooltip("If enabled, allows editing the placement transform.\nA grid of numbers allow you to edit the 3x3 rotation matrix of the component being placed (same as in xml).\nYou can also increment (or hold Alt to decrement) using Numpad 1-9 (make sure NumLock is on).\nNumpad 0 resets the matrix.\n(You may have to rotate a component in-editor once before it works)")
-            .config_key("placement_transform_editing")
-            .injection(safety_check_inject, false)
+            .config_key("placement_transform_editing");
+        if let Some(inject) = safety_check_inject {
+            toggle = toggle.injection(inject, false);
+        }
+        toggle
             .detour(update_quaternion_detour, false)
             .detour(editor_destructor_detour, false)
             .on_value_changed(move |enabled| {
@@ -540,6 +548,33 @@ fn is_orthonormal(matrix: &Matrix) -> bool {
     let is_det_positive = determinant(matrix) >= 0;
 
     is_normalized && is_orthogonal && is_det_positive
+}
+
+/// Whether another mod already keeps the three steps of the placement loop at 1 or more, which is what
+/// [`safety_check`] is for. `add` is where the code that works out the last step begins.
+///
+/// Each step ends in CDQ, XOR EAX,EDX, SUB EAX,EDX (its absolute value). The guard replaces that with a call to
+/// the same three instructions followed by "and 1 if it is 0". Any other change is not recognised on purpose.
+unsafe fn steps_guarded(add: usize) -> bool {
+    const LAST_STEP: [u8; 12] = [0x41, 0x03, 0xc6, 0x8b, 0x4d, 0x18, 0x41, 0x0f, 0xaf, 0xc9, 0x03, 0xc1];
+    const GUARD: [u8; 12] = [
+        0x99,             // CDQ
+        0x33, 0xc2,       // XOR  EAX,EDX
+        0x2b, 0xc2,       // SUB  EAX,EDX
+        0x83, 0xf8, 0x01, // CMP  EAX,1
+        0x83, 0xd0, 0x00, // ADC  EAX,0
+        0xc3,             // RET
+    ];
+    if (add as *const [u8; 12]).read_unaligned() != LAST_STEP {
+        return false;
+    }
+    // where the three absolute values are, from the code of the last step
+    [-0x44isize, -0x19, 0xc].into_iter().all(|offset| {
+        let call = add.wrapping_add_signed(offset);
+        let code = (call as *const [u8; 5]).read_unaligned();
+        call_target(call, &code, 0)
+            .is_ok_and(|target| (target as *const [u8; 12]).read_unaligned() == GUARD)
+    })
 }
 
 #[no_mangle]

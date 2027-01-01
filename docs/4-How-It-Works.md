@@ -158,7 +158,7 @@ Hills and buildings are not checked for either of them, so a target behind a hil
 * Wires follow a moved block. A move into another block changes nothing.
 * Save your vehicle before loading or unloading the overlay, or experimenting. A mod like this can crash the game.
 * Values are written as typed. Some that the game's menu would not allow can make a vehicle unstable.
-* Works next to many SWML mods, but not all: *Mechanisms* has resulted in crashes so far, so don't run it together with this tool. If one of them already changes the same thing, that tweak stays off and the Settings page says so.
+* Works next to many SWML mods, but not all: *Mechanisms* has resulted in crashes so far, so don't run it together with this tool. If one of them already changes the same thing, that tweak stays off and the Settings page says so. *Physics Fixes* 0.34.0 and later has the same guard for edited rotations as *Placement Transform Editing*, so the overlay leaves that part to it.
 * Editor Tools only start on game build v1.15.33. On another build they say so, and the rest keeps working if its patterns still match.
 * Settings are saved to `swEditorOverlay.toml` in the game folder. An existing `swQolSuite.toml` is read as a starting point and never changed.
 

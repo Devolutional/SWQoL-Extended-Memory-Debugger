@@ -101,6 +101,8 @@ static std::string MemOpen() {
 // Why nothing can be written right now, or empty.
 static std::string MemBlocked() {
     if (!ME.on || !ME.h) return "Editing is off";
+    if (W.guest < 0) return "Waiting for a running world";
+    if (W.guest == 1 && gEdit != ED_COPY && !(gEdit == ED_MENU && W.menuOpen)) return "The host has to tick \"Guests may edit\" on the Player page, or type ?add_admin " + (W.myPeer >= 0 ? std::to_string(W.myPeer) : "and your number");
     return "";
 }
 // The game's own tables of guns and shells are in read-only memory. Pages that edit them name the range here.
@@ -205,7 +207,10 @@ static void MemUndo(size_t i) {
 static void ServerButton(); static void LetGoButton();
 // What a page says about editing here: nothing, unless it works differently than expected. The switch itself is in the bottom bar.
 static void EditNote() {
-    if (ImGui::GetCurrentWindow()->DC.IsSameLine) ImGui::NewLine();
+    const bool line = ImGui::GetCurrentWindow()->DC.IsSameLine; const std::string why = ME.on ? MemBlocked() : "";
+    if (!ME.on || (why.empty() && W.guest <= 0)) { if (line) ImGui::NewLine(); return; }
+    if (!why.empty()) { ImGui::TextColored(W.guest == 1 ? cBad : cWarn, "%s", why.c_str()); return; }
+    ImGui::TextColored(cWarn, "%s", gEdit == ED_COPY ? "Only on your PC" : W.own.pid ? "Your server" : "Guest"); Tip(gEdit == ED_COPY ? "The server has the real vehicles. What you change here changes the copy on this PC: what you see and hear, and what your screens and microcontrollers show. The server's next update of a value puts it back." : "What the game can pass on goes to the server: time, weather, settings, health, items and your position. The rest changes on your PC only."); if (W.own.pid) ServerButton();
 }
 static void EditSwitch() { if (gEditWant) { MemClose(); return; } gEditWant = true; if (!S.proc) return; const std::string e = MemOpen(); if (!e.empty()) { gEditWant = false; Toast(e); } }
 // The switch for the whole window, in the bottom bar. Returns its width when only asked for that.

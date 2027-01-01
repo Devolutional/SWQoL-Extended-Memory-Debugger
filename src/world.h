@@ -322,8 +322,13 @@ public:
         if (!data) findData(scene - L::STATE_SCENE);
         World w; w.settings = tables.settings; players(w); meSteam = 0; if (!data) return -1;
         if (w.joined) { meSteam = w.meSteam; for (auto& q : w.players) if (q.peer == w.mePeer) meName = q.name; }
-        myPeer = w.mePeer; menuOpen = true;
-        return !w.joined ? 0 : 2;
+        myPeer = w.mePeer; menuOpen = w.settings && !w.setting(0x32);
+        const u64 me = P->ptr(data + WL::D_ME); const bool admin = Proc::isPtr(me) && P->rd<u8>(me + WL::P_ADMIN);
+#ifdef CHECKS
+        if (getenv("SW_AS_ADMIN")) return 2;
+        if (getenv("SW_MENU_OPEN")) menuOpen = true; else if (w.joined) menuOpen = false; if (getenv("SW_AS_CLIENT")) return 1;
+#endif
+        return !w.joined ? 0 : admin ? 2 : 1;
     }
     // Whether this server has a player with this Steam ID and number.
     bool hasPlayer(u64 scene, u64 steam, int peer) {
@@ -429,8 +434,8 @@ private:
             if (host && lookFor && q.steam == lookFor) { w.mePeer = q.peer; w.meSteam = q.steam; }
             w.players.push_back(q);
         }
-        w.hidePlayers = false;
-        w.hideVehicles = false;
+        w.hidePlayers = w.joined && !w.setting(0x58);
+        w.hideVehicles = w.joined && !w.setting(0x59);
 #ifdef CHECKS
         if (const char* t = getenv("SW_AS_CLIENT")) { if (*t == '2') w.hidePlayers = w.hideVehicles = false; WPlayer q; q.peer = 2; q.name = "BobTheTester"; for (u64 o : B->ringPtrs(w.scene + WL::S_OBJECTS)) if (P->rd<int>(o + WL::O_TYPE) == 1) { q.object = o; break; } w.mePeer = 2; w.players.push_back(q); }
 #endif
@@ -656,6 +661,9 @@ private:
             u64 body = r.rec - WL::RX_CHARACTER;
             for (auto& o : w.objs) if (o.person() && o.active && (P->ptr(o.addr) == body || P->ptr(P->ptr(o.addr + WL::O_BODIES)) == body)) { r.objId = o.id; r.peer = o.peer; break; }
         }
+        auto* me = w.player(w.mePeer);
+        // Other people's frequencies and data are theirs: on somebody else's server only your own radios are listed.
+        if (w.joined) w.radios.erase(std::remove_if(w.radios.begin(), w.radios.end(), [&](const WRadio& r) { auto* v = r.comp ? w.veh(r.vehId) : nullptr; return r.comp ? !me || !v || !w.mine(*v, *me) : r.peer < 0 || r.peer != w.mePeer; }), w.radios.end());
         for (auto& r : w.radios) {
             if (!r.listens() || r.signal <= 0) continue;
             double best = 0;
@@ -666,5 +674,14 @@ private:
                 if (s > best) { best = s; r.from = (int)i; }
             }
         }
+        if (!w.joined) return;
+        // What the server's map hides is only shown where you could walk over and see it.
+        const bool here = me && me->placed; const P3 my = here ? me->pos : P3{};
+        auto close = [&](const P3& p) { const double x = p.x - my.x, y = p.y - my.y, z = p.z - my.z; return here && x * x + y * y + z * z < 100.0 * 100; };
+        if (w.hideVehicles) w.vehs.erase(std::remove_if(w.vehs.begin(), w.vehs.end(), [&](const WVeh& v) { return !(me && w.mine(v, *me)) && !close(v.pos); }), w.vehs.end());
+        if (w.hidePlayers) w.objs.erase(std::remove_if(w.objs.begin(), w.objs.end(), [&](const WObj& o) { return o.peer >= 0 && o.peer != w.mePeer && !close(o.pos); }), w.objs.end());
+        if (w.hideVehicles) w.objs.erase(std::remove_if(w.objs.begin(), w.objs.end(), [&](const WObj& o) { return o.seatVeh && o.peer != w.mePeer && !close(o.pos) && !w.veh(o.seatVehId); }), w.objs.end());
+        if (w.hidePlayers) for (auto& p : w.players) if (p.peer != w.mePeer && !close(p.pos)) p.placed = false;
+        if (w.hideVehicles) w.shots.clear();
     }
 };

@@ -225,7 +225,7 @@ impl MainHud {
             },
             Err(e) if e.downcast_ref::<PatchedByOther>().is_some() => {
                 let name = T::CONFIG_ID.trim_end_matches("_tweak").replace('_', " ");
-                self.skipped.push(format!("Off, another mod already does it: {name}"));
+                self.skipped.push(format!("Off, another mod changed the same code of the game: {name}"));
             },
             Err(e) => self.errors.entry(T::CONFIG_ID.to_owned()).or_default().push(e),
         }

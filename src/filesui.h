@@ -50,6 +50,7 @@ static u64 AnyCharacter() {   // yours if there is one: the game runs a call rig
 static std::string SpawnFile(const std::string& text, const std::string& name, const double* at, double up) {
     W.wantWorld = true; if (!S.proc || !gWorld) return "The game is not running, or no world is loaded.";
     if (const std::string why = MemBlocked(); !why.empty()) return why + (ME.on ? "." : ". Enable it at the bottom of the window first.");
+    if (W.guest > 0) return "Only the host can put vehicles into the world this way. Save it, and spawn it at a workbench.";
     gNpcTools.find(*S.proc); if (!gNpcTools.ops) return "This version of the game is not known, so this can't be done.";
     const std::string file = "LiveEditor " + SafeName(name), dir = gPlaces.data + "\\vehicles"; const std::string e = WriteAll(dir + "\\" + file + ".xml", text); if (!e.empty()) return e;
     double m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
