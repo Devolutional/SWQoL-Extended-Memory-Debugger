@@ -1,0 +1,11 @@
+accent 0
+scale 100
+narrow 0
+inspector 1
+rate 15
+autoupdate 0
+overview 1
+panel 1
+overviewsize 1500
+panelsize 4258
+propertysize 1322

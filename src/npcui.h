@@ -8,8 +8,8 @@ static void PostMove(const P3& to);
 static void NpcEdit(const World& w, const WObj& listed, const Ref& you, const WPlayer* player = nullptr) {
     if (!S.proc || !S.B) return;
     const Proc& P = *S.proc; const float fs = ImGui::GetFontSize(); gNpcTools.find(P);
-    const std::string why = MemBlocked(); const bool guest = W.guest > 0;
-    if (!why.empty() && !(ME.on && W.guest == 1)) ImGui::TextColored(cDim, ME.on ? "%s" : "Enable editing at the bottom of the window to change these.", why.c_str());
+    const std::string why = MemBlocked(); const bool guest = false;
+    if (!why.empty()) ImGui::TextColored(cDim, ME.on ? "%s" : "Enable editing at the bottom of the window to change these.", why.c_str());
     // straight from the game, so a change shows at once
     const u64 at = listed.addr, id = at + WL::O_ID;
     if (P.rd<u32>(id) != listed.id) { ImGui::TextColored(cDim, player ? "This character is gone." : "This NPC is gone."); return; }

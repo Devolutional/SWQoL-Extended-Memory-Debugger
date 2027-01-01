@@ -74,7 +74,7 @@ static void TabPlayer() {
                 auto text = [&](const char* k, const std::string& v, const char* tip = nullptr) { row(k, tip); ImGui::TextWrapped("%s", v.c_str()); };
                 text("Name", p->name); text("Peer ID", std::to_string(p->peer), "The number addon scripts use for this player.");
                 row("Steam ID"); if (p->steam) { if (Link(std::to_string(p->steam), 1)) Copy(std::to_string(p->steam)); Tip("Click to copy"); } else ImGui::TextColored(cDim, "none");
-                const u64 pid = p->addr + WL::P_PEER; const bool off = W.guest > 0 || !MemBlocked().empty();
+                const u64 pid = p->addr + WL::P_PEER; const bool off = !MemBlocked().empty();
                 row("Rights", "What server.addAdmin and server.addAuth set. Only the server can give them."); ImGui::BeginDisabled(off);
                 { bool a = S.proc->rd<u8>(p->addr + WL::P_ADMIN) != 0, b = S.proc->rd<u8>(p->addr + WL::P_AUTH) != 0; if (ImGui::Checkbox("Admin", &a)) MemSetT<u8>(p->addr + WL::P_ADMIN, MT_U8, a, p->name + " admin", 0, pid); ImGui::SameLine(); if (ImGui::Checkbox("Authorised", &b)) MemSetT<u8>(p->addr + WL::P_AUTH, MT_U8, b, p->name + " auth", 0, pid); }
                 ImGui::EndDisabled();

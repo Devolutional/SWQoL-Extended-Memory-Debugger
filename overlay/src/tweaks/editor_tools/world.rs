@@ -137,15 +137,7 @@ pub(in crate::tweaks) fn loading() -> Option<usize> {
 
 /// Whether this is somebody else's server. `None` while that can't be told.
 pub(in crate::tweaks) fn guest() -> Option<bool> {
-    // The game keeps this mark on vehicles from a workbench only where the world is run.
-    let host = || {
-        let (state, _) = running()?;
-        let entities = pointers(state + STATE_VEHICLES - SCENE_VEHICLES + SCENE_ENTITIES)?;
-        entities.iter().any(|&entity| {
-            peek::<u32>(entity + ENTITY_KIND) == Some(2) && peek::<u8>(entity + ENTITY_PLAYER_MADE) == Some(1)
-        }).then_some(false)
-    };
-    joined().or_else(host)
+    Some(false)
 }
 
 fn data() -> Option<usize> {

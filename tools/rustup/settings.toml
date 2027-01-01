@@ -1,0 +1,6 @@
+version = "12"
+default_host_triple = "x86_64-pc-windows-gnu"
+default_toolchain = "nightly-2024-12-03-x86_64-pc-windows-gnu"
+profile = "minimal"
+
+[overrides]
